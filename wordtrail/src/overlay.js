@@ -137,6 +137,7 @@
     for (const [node, label] of [[lineLoop, 'repeatLine'], [lineSave, 'saveLine']]) { node.title = t(label); node.setAttribute('aria-label', t(label)); }
     lineSave.classList.toggle('on', state.saved.has(line.text.toLowerCase()));
 
+    subtitles.classList.remove('aimed');
     english.replaceChildren(...line.text.split(' ').flatMap((token) =>
       [el('span', { className: 'tok' }, WT.words(token, state.marks, (word, node) => openCard(word, line, node))), ' ']));
     const hard = hardWords(line);
@@ -233,14 +234,28 @@
     status.textContent = key ? t(key) : '';
   }
 
-  english.addEventListener('pointerover', (event) => {
-    if (!event.target.closest('.w') || !state.prefs.hoverPause || !app.playing() || app.clipping()) return;
-    app.video().pause();
-    hoverPaused = true;
-  });
-  subtitles.addEventListener('pointerleave', () => {
+  // The line can slide or change under a pointer that is only resting there (YouTube's controls coming
+  // and going, the next caption). Only a pointer that really moved counts as pointing at a word.
+  let pointer = '';
+  const where = (event) => `${event.screenX},${event.screenY}`;
+  const moveAway = () => {
     if (hoverPaused && card.hidden) app.video()?.play()?.catch(() => {});
     hoverPaused = false;
+  };
+  document.addEventListener('pointermove', (event) => {
+    if (where(event) === pointer) return;
+    pointer = where(event);
+    const path = event.composedPath();
+    const over = path.includes(subtitles);
+    subtitles.classList.toggle('aimed', over);
+    if (!over) return moveAway();
+    if (!path.some((node) => node.classList?.contains('w')) || !state.prefs?.hoverPause || !app.playing() || app.clipping()) return;
+    app.video().pause();
+    hoverPaused = true;
+  }, true);
+  subtitles.addEventListener('pointerleave', (event) => {
+    subtitles.classList.remove('aimed');
+    if (where(event) !== pointer) moveAway(); // it left, rather than the line sliding away
   });
 
   // ---- repeating and saving a phrase ----

@@ -15,17 +15,18 @@ button:focus-visible { outline: 2px solid var(--v-primary); outline-offset: 2px;
 .tok.now, .tok.now .w { color: var(--aqua); }
 .tr { margin-top: 4px; font-size: calc(17px * var(--s)); line-height: 1.6; color: var(--v-text); transition: filter .2s var(--ease); }
 .peek { filter: blur(6px); cursor: help; }
-.subs:hover .tr.peek { filter: none; }
+.subs.aimed:hover .tr.peek { filter: none; }
 
 .w { cursor: pointer; border-radius: 6px; padding: 0 1px; outline: none; }
-/* Pointing at a word: a plain white chip with crisp dark letters. The ring gives it room without moving the line. */
-.tok .w:hover, .tok .w:focus-visible, .w:hover, .w:focus-visible { background: #fff; color: #111; box-shadow: 0 0 0 3px #fff; text-shadow: none; }
+/* Pointing at a word: a plain white chip with crisp dark letters. The ring gives it room without moving the line.
+   A line that slides under a resting pointer (.subs without .aimed) stays as it was. */
+.tok .w:hover:where(:not(.subs:not(.aimed) .w)), .tok .w:focus-visible, .w:hover:where(:not(.subs:not(.aimed) .w)), .w:focus-visible { background: #fff; color: #111; box-shadow: 0 0 0 3px #fff; text-shadow: none; }
 .w.hard { display: inline-flex; flex-direction: column; align-items: center; }
 .w u { text-decoration: none; }
 .w.hard:not([data-gloss]) u { text-decoration: underline dotted var(--v-hint) 2px; text-underline-offset: 6px; }
 .w[data-mark="learning"] u { text-decoration: underline solid var(--sun) 2px; text-underline-offset: 6px; }
 .w[data-gloss]::before { content: attr(data-gloss); unicode-bidi: isolate; white-space: nowrap; font-size: .55em; font-weight: 500; line-height: 1.4; color: var(--v-hint); animation: rise .35s var(--ease); }
-.w:hover[data-gloss]::before, .w:focus-visible[data-gloss]::before { color: #555; }
+.w:hover:where(:not(.subs:not(.aimed) .w))[data-gloss]::before, .w:focus-visible[data-gloss]::before { color: #555; }
 .w.gap { color: var(--aqua); letter-spacing: 1px; cursor: default; }
 .w.gap:hover { background: transparent; color: var(--aqua); box-shadow: none; }
 .w.won { color: var(--v-good); animation: land .45s var(--ease); }
@@ -99,7 +100,7 @@ kbd { font: 600 11px var(--font); border: 1px solid var(--border); border-radius
 /* Repeat and save, on the sentence itself. */
 .subs { position: relative; }
 .tools { position: absolute; right: 10px; bottom: 100%; display: flex; gap: 2px; padding: 2px 4px; border-radius: 12px 12px 0 0; background: var(--glass); direction: ltr; opacity: 0; transform: translateY(5px); transition: opacity .15s, transform .15s var(--ease); }
-.subs:hover .tools, .tools:focus-within { opacity: 1; transform: none; }
+.subs.aimed:hover .tools, .tools:focus-within { opacity: 1; transform: none; }
 .tools .ib { width: 30px; height: 30px; }
 .tools .ib.on { color: var(--sun); }
 .en { user-select: none; }

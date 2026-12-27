@@ -570,6 +570,27 @@ try {
     await page.shot('t-hover-' + w + '.png');
   }
   await page.hover([1200, 700]);
+  // Fullscreen: the pointer is left resting, YouTube hides its controls and the line slides down under it.
+  const controls = async (shown) => { await page.run(`document.querySelector('#movie_player').classList.toggle('ytp-autohide', ${!shown})`); await sleep(700); };
+  const chip = (w) => page.run(`getComputedStyle(${word(w)}).backgroundColor === 'rgb(255, 255, 255)'`);
+  const wordAt = (w) => page.run(`(() => { const r = ${word(w)}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await video('v.currentTime = 9.3; await v.play();');
+  await controls(false);
+  const resting = await wordAt('sunrise');
+  await controls(true);
+  await page.hover(resting);
+  await video('v.currentTime = 9.3; await v.play();');
+  await controls(false);
+  ok('a line that slides under a resting pointer does not pause the video', await video('return !v.paused'));
+  ok('or light up the word it lands on', !(await chip('sunrise')));
+  await page.hover([resting[0] + 2, resting[1]]);
+  await sleep(300);
+  ok('moving the pointer there does both', await video('return v.paused') && await chip('sunrise'));
+  await controls(true);
+  ok('and the controls pushing the line away again does not restart the video', await video('return v.paused'));
+  await page.hover([1200, 700]);
+  await until('playing again', () => video('return !v.paused'));
+  ok('it plays again once the pointer is moved away', true);
   await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { appearance: 'dark' } })`);
   await page.front();
   await until('dark column', () => page.run(`document.querySelector('#wordtrail-panel').classList.contains('dark')`));
