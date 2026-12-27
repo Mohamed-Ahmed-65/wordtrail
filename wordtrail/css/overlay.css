@@ -133,3 +133,8 @@ kbd { font: 600 11px var(--font); border: 1px solid var(--border); border-radius
 @keyframes saying { to { transform: scale(1.22); } }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Copy for Claude */
+.btn.ask { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.btn.ask .icon { width: 16px; height: 16px; }
+

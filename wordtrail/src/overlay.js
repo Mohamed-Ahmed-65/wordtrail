@@ -14,7 +14,10 @@
   const after = el('div', { className: 'after' }); // study and challenge buttons
   const lineSave = iconButton('bookmark', '', () => saveLine());
   const lineLoop = iconButton('loop', '', () => app.repeatLine());
-  const tools = el('div', { className: 'tools' }, lineLoop, lineSave);
+  // Asking is done in another app, so the video waits.
+  const hold = () => { hoverPaused = false; app.video()?.pause(); };
+  const lineAsk = WT.ask.button(() => { const line = lineAt(); return line && { kind: 'line', text: line.text, ...WT.ask.around(line) }; }, { before: hold });
+  const tools = el('div', { className: 'tools' }, lineLoop, lineSave, lineAsk);
   const subtitles = el('div', { className: 'subs' }, tools, english, translated);
   const dock = el('div', { className: 'dock' }, subtitles, after);
   const status = el('div', { className: 'status', role: 'status' });
@@ -134,7 +137,7 @@
     state.blank = -1;
     studyShown = -1;
     if (dock.hidden || !line) return;
-    for (const [node, label] of [[lineLoop, 'repeatLine'], [lineSave, 'saveLine']]) { node.title = t(label); node.setAttribute('aria-label', t(label)); }
+    for (const [node, label] of [[lineAsk, 'ask'], [lineLoop, 'repeatLine'], [lineSave, 'saveLine']]) { node.title = t(label); node.setAttribute('aria-label', t(label)); }
     lineSave.classList.toggle('on', state.saved.has(line.text.toLowerCase()));
 
     subtitles.classList.remove('aimed');
@@ -521,7 +524,9 @@
     const kept = state.saved.has(line.text.toLowerCase());
     const sentence = button(kept ? t('saved') : t('saveSentence'), () => saveChunk(line.text, line, card.querySelector('.sentence')));
     sentence.disabled = kept;
-    actions.replaceChildren(save, sentence, know, state.ai ? button(t('grammar'), grammar) : '');
+    const { word } = open;
+    const ask = WT.ask.button(() => ({ kind: 'word', word, ...WT.ask.around(line) }), { label: true, before: hold });
+    actions.replaceChildren(save, sentence, know, state.ai ? button(t('grammar'), grammar) : '', ask);
   }
 
   // A saved word flies into the WordTrail button.
@@ -653,7 +658,9 @@
     control.host.classList.toggle('floating', !controls);
     const ad = player.classList.contains('ad-showing');
     host.hidden = ad;
-    stage.classList.toggle('idle', player.classList.contains('ytp-autohide'));
+    const idle = player.classList.contains('ytp-autohide');
+    if (idle !== stage.classList.contains('idle')) subtitles.classList.remove('aimed'); // the line is about to move
+    stage.classList.toggle('idle', idle);
     stage.classList.toggle('shorts', location.pathname.startsWith('/shorts/'));
     const size = { s: 0.85, m: 1, l: 1.25 }[state.prefs.size] || 1;
     const next = (Math.min(1.7, Math.max(0.7, player.clientWidth / 900)) * size).toFixed(2);

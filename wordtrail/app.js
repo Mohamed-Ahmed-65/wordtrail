@@ -29,6 +29,7 @@ async function loadPrefs() {
   WT.setLang(prefs.uiLang);
   subs.setLevel(prefs.level);
   WT.setVoice(prefs.voice);
+  WT.ask.setLearner(prefs);
   WT.paint(prefs.theme);
   theme();
   document.documentElement.lang = WT.lang();
@@ -45,7 +46,9 @@ function drawNav(due) {
     el('a', { className: 'logo', href: '#home' }, WT.icon('trail'), 'WordTrail'),
     ...PAGES.map((name) => el('a', { href: `#${name}`, className: page === name ? 'on' : '' },
       t(name === 'words' ? 'myWords' : name === 'writing' ? 'write' : name === 'level' ? 'myLevel' : name),
-      name === 'review' && due ? el('b', { textContent: due }) : null)));
+      name === 'review' && due ? el('b', { textContent: due }) : null)),
+    // A question of your own, from any page, with your level and the words you are on.
+    WT.ask.button(async () => ({ kind: 'free', words: (await store.words()).filter((w) => !w.chunk).slice(-25).map((w) => w.word) }), { label: true }));
 }
 
 // ---- home: the live numbers ----
@@ -210,7 +213,8 @@ function back({ entry }) {
       c.meaning && arabic() ? el('p', { className: 'meaning', dir: 'auto', textContent: c.meaning }) : null,
       translation,
       arabicOnRequest([c.meaning, entry.translation]),
-      watch
+      watch,
+      WT.ask.button(() => ({ kind: 'line', text: entry.word, sentence: entry.sentence }), { label: true })
     ];
   }
   const meaning = arabic() ? c.meaning : c.definition;
@@ -223,7 +227,8 @@ function back({ entry }) {
     translation,
     c.example ? el('p', { className: 'muted', dir: 'auto', textContent: [c.example, arabic() && c.exampleMeaning].filter(Boolean).join(' — ') }) : null,
     arabicOnRequest([c.meaning, entry.translation, c.exampleMeaning]),
-    watch
+    watch,
+    WT.ask.button(() => ({ kind: 'word', word: entry.word, sentence: entry.sentence }), { label: true })
   ];
 }
 
@@ -336,6 +341,7 @@ async function words() {
           el('span', { className: `tag ${state}`, textContent: t(label) }),
           w.chunk ? el('span', { className: 'tag', textContent: t('chunkTag') }) : null,
           el('span', { className: 'muted small grow', textContent: due }),
+          WT.ask.button(() => ({ kind: w.chunk ? 'line' : 'word', word: w.word, text: w.word, sentence: w.sentence }), { className: 'sound' }),
           button(t('delete'), () => { if (confirm(t('confirmDelete', { w: w.word }))) send({ type: 'deleteWord', word: w.word }); }, 'small danger')),
         (arabic() ? w.card?.meaning : w.card?.definition) ? el('p', { dir: 'auto', textContent: arabic() ? w.card.meaning : w.card.definition }) : null,
         w.sentence && w.sentence !== w.word ? el('p', { className: 'muted', dir: 'ltr', textContent: w.sentence }) : null,
@@ -413,7 +419,8 @@ async function writing() {
     event.target.disabled = false;
   };
   return [panel(t('write'), input, el('div', { className: 'row' },
-    button(t('hint'), run('hint'), 'primary'), button(t('fix'), run('correct')), button(t('sayIt'), run('sayIt'))), out)];
+    button(t('hint'), run('hint'), 'primary'), button(t('fix'), run('correct')), button(t('sayIt'), run('sayIt')),
+    WT.ask.button(() => input.value.trim() && { kind: 'text', text: input.value.trim() }, { label: true, empty: 'writeFirst' })), out)];
 }
 
 // ---- settings ----

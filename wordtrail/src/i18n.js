@@ -162,7 +162,24 @@
     confirmDelete: ['امسح "{w}" وكروتها؟', 'Delete "{w}" and its cards?'], nextDue: ['ميعادها', 'Due'],
     flashcards: ['الكروت', 'Flashcards'], newPerDay: ['كروت جديدة في اليوم', 'New cards per day'], reviewsPerDay: ['أقصى مراجعات في اليوم', 'Maximum reviews per day'],
     retentionPref: ['نسبة التذكّر المطلوبة %', 'Desired retention %'], clozeCards: ['كروت أكمل الفراغ', 'Fill-the-gap cards'], listeningCards: ['كروت الاستماع', 'Listening cards'],
-    savedOk: ['اتحفظ', 'Saved']
+    savedOk: ['اتحفظ', 'Saved'],
+    ask: ['انسخ لـ Claude', 'Copy for Claude'], asked: ['اتنسخ. الصقه في تطبيق Claude (Ctrl+V)', 'Copied. Paste it in the Claude app (Ctrl+V)'],
+    askFailed: ['مقدرتش أنسخ', 'Could not copy'],
+    askMe: ['أنا بتعلّم إنجليزي. مستواي {l} وهدفي {g}.', 'I am learning English. My level is {l} and my goal is {g}.'],
+    askInArabic: ['اشرحلي بالعربي المصري، ومعاه أمثلة إنجليزي سهلة على قد مستواي.', 'Explain in Arabic, with easy English examples at my level.'],
+    askInEnglish: ['اشرحلي بإنجليزي سهل على قد مستواي، من غير عربي.', 'Explain in easy English at my level, without Arabic.'],
+    askWordQ: ['مش فاهم كلمة "{w}".', 'I do not understand the word "{w}".'],
+    askWordDo: ['قولّي معناها في السياق ده بالذات، ونطقها، ومثالين.', 'Tell me what it means in this context, how to say it, and give two examples.'],
+    askLineQ: ['مش فاهم ده: "{w}"', 'I do not understand this: "{w}"'],
+    askLineDo: ['فكّكهولي: المعنى، والتعبيرات اللي فيه، وأي قاعدة مهمة.', 'Take it apart: the meaning, the expressions in it, and any grammar that matters.'],
+    askSentence: ['الجملة:', 'Sentence:'],
+    askAround: ['السياق (السطر اللي قبله ">" هو اللي أقصده):', 'Context (">" marks the line I mean):'],
+    askVideo: ['من فيديو على يوتيوب: {w}', 'From a YouTube video: {w}'],
+    askVideoDo: ['ده كلام من فيديو بتفرج عليه. اتكلم معايا فيه: لخّصه بسهولة، وبعدين اسألني عنه سؤال سؤال.', 'This is from a video I am watching. Talk with me about it: summarise it simply, then ask me one question at a time.'],
+    askTextDo: ['ده كلام كتبته. صحّحه بالإنجليزي واشرحلي الغلط.', 'I wrote this. Correct it in English and explain my mistakes.'],
+    askQuizDo: ['ده سؤال من تمرين. ساعدني أفهم الإجابة الصح وليه.', 'This is an exercise question. Help me understand the right answer and why.'],
+    askWords: ['كلمات بتعلّمها دلوقتي: {w}', 'Words I am learning now: {w}'],
+    askFree: ['سؤالي: ', 'My question: ']
   };
 
   let lang = 'ar';

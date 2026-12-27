@@ -124,6 +124,7 @@ async function overview({ words, marks, prefs, placement }, redraw) {
         ? el('ul', { className: 'nextlist' }, shown.map((word) => el('li', { 'data-word': word },
           iconButton('sound', t('fromDictionary'), () => speak(word), { className: 'ib' }),
           el('div', { dir: 'ltr' }, el('strong', { textContent: word }), el('span', { textContent: WT.DEFINITIONS?.[word] || '' })),
+          WT.ask.button(() => ({ kind: 'word', word })),
           el('button', {
             type: 'button', className: 'btn small', textContent: t('iKnow'),
             onclick: async () => { await send({ type: 'mark', words: [word], status: 'known' }); await redraw(); }

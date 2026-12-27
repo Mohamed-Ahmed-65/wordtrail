@@ -47,6 +47,8 @@
       item('summary', 'summaryHelp', summary)));
   }
 
+  const askLine = (line) => WT.ask.button(() => ({ kind: 'line', text: line.text, ...WT.ask.around(line) }), { label: true, className: 'btn', before: () => app.video()?.pause() });
+
   function marked(result) {
     return el('div', { className: 'compare', dir: 'ltr' },
       el('p', { className: 'score', dir: 'auto', textContent: t('score', { a: result.hits, b: result.total }) }),
@@ -64,7 +66,7 @@
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); check(); } });
     screen(t('dictation'), input,
       el('div', { className: 'row' }, button(t('play'), play), button(t('submit'), check, 'primary'),
-        button(t('nextLine'), () => dictation(Math.min(index + 1, state.lines.length - 1)))),
+        button(t('nextLine'), () => dictation(Math.min(index + 1, state.lines.length - 1))), askLine(line)),
       out);
     play();
     input.focus();
@@ -94,7 +96,7 @@
     screen(t('shadow'),
       el('p', { className: 'quote', dir: 'ltr', textContent: line.text }),
       el('div', { className: 'row' }, button(t('play'), () => app.playLine(state.lines.indexOf(line), { stop: true })),
-        button(t('record'), record, 'primary'), button(t('nextLine'), () => shadow(Math.min(index + 1, state.lines.length - 1)))),
+        button(t('record'), record, 'primary'), button(t('nextLine'), () => shadow(Math.min(index + 1, state.lines.length - 1))), askLine(line)),
       out, el('p', { className: 'muted small', textContent: t('speechNote') }));
   }
 
@@ -135,7 +137,8 @@
     screen(`${title}  ${number + 1}/${questions.length}`,
       el('p', { className: 'quote', dir: 'auto', textContent: q.question }),
       q.line ? button(t('play'), () => app.playLine(state.lines.indexOf(q.line), { stop: true })) : '',
-      el('div', { className: 'options' }, options), feedback, next);
+      el('div', { className: 'options' }, options), feedback, next,
+      WT.ask.button(() => ({ kind: 'quiz', text: [q.question, ...q.options.map((o) => `- ${o}`)].join('\n'), video: WT.ask.videoName() }), { label: true, before: () => app.video()?.pause() }));
   }
 
   function fill() {

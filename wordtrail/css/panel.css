@@ -64,3 +64,11 @@ textarea { box-sizing: border-box; width: 100%; margin-top: 10px; font: 16px/1.5
 .lines li > .ib { opacity: 0; }
 .lines li:hover > .ib, .lines li > .ib:focus-visible, .lines li > .ib.on { opacity: 1; }
 .ib.on { color: var(--gold); }
+
+/* Copy for Claude */
+.btn.ask { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.btn.ask .icon { width: 16px; height: 16px; }
+.lines li > .ib.ask { opacity: 0; }
+.lines li:hover > .ib.ask, .lines li > .ib.ask:focus-visible { opacity: 1; }
+
+header > .ask { margin-inline-start: auto; }

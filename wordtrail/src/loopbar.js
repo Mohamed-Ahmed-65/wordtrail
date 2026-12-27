@@ -23,7 +23,12 @@
   const speeds = el('div', { className: 'seg', role: 'group' }, [0.5, 0.75, 1].map((rate) => el('button', { type: 'button', textContent: `${rate}×`, 'data-rate': rate, onclick: () => app.setRate(rate) })));
   const save = el('button', { type: 'button', className: 'btn glass', onclick: () => { const part = partOf(state.range); if (part) saveChunk(part.text, part.line, save, { a: state.range.a, b: state.range.b }); } });
   const stop = iconButton('close', '', () => app.stopLoop());
-  const bar = el('div', { className: 'loop', role: 'group', dir: 'ltr' }, el('div', { className: 'loop-row' }, times, laps, speeds, save, stop), track);
+  const ask = WT.ask.button(() => {
+    const part = partOf(state.range);
+    const line = part && state.lines.find((l) => l.start === part.line.start);
+    return part && { ...(line ? WT.ask.around(line) : { sentence: part.line.text, video: WT.ask.videoName() }), kind: 'line', text: part.text };
+  }, { before: () => app.video()?.pause() });
+  const bar = el('div', { className: 'loop', role: 'group', dir: 'ltr' }, el('div', { className: 'loop-row' }, times, laps, speeds, save, ask, stop), track);
   bar.hidden = true;
   dock.insertBefore(bar, after);
 

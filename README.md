@@ -14,6 +14,7 @@ A Chrome extension for Arabic speakers learning English while they watch YouTube
 - Transcript and practice beside the video.
 - FSRS flashcards (the algorithm Anki uses), with backup and export.
 - History by day, a habit tracker and a shareable day card.
+- "Copy for Claude" everywhere: copies the word or sentence, its context and your level, ready to paste into the Claude app. No key needed.
 - AI help with your own API key. No accounts and no server of ours.
 
 ## Install

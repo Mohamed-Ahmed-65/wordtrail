@@ -225,6 +225,18 @@ try {
   await until('meaning', () => page.run(`${O}.querySelector('.card .big')?.textContent === 'a shop that makes bread'`));
   ok('the meaning is in English, with no Arabic on screen', await page.run(`!/[\\u0600-\\u06FF]/.test(${O}.querySelector('.card .meaning').textContent)`));
   ok('the card itself speaks English', await page.run(`${O}.querySelector('.card').textContent.includes('Similar words') && ${O}.querySelector('.card').textContent.includes('Show in Arabic')`));
+  await cdp('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+  const clipboard = () => page.run(`navigator.clipboard.readText()`);
+  await page.front();
+  await page.run(`${O}.querySelector('.card .actions .ask').click()`);
+  await until('copied', async () => (await clipboard()).includes('"bakery"'));
+  const copied = await clipboard();
+  ok('Copy for Claude on a word takes the word, its sentence, the lines around it and the level', /Context[^\n]*\n[\s\S]*^> .*bakery/m.test(copied) && /My level is (A1|A2|B1|B2) and my goal is/.test(copied) && copied.includes('easy English'));
+  ok('and says so', await page.run(`document.querySelector('#wordtrail-note').textContent.startsWith('Copied')`));
+  ok('the sentence on the video and every transcript line have it too', await page.run(`!!${O}.querySelector('.tools .ask') && ${P}.querySelectorAll('.lines li > .ask').length === 5 && !!${P}.querySelector('header .ask')`));
+  await page.run(`${P}.querySelector('header .ask').click()`);
+  await until('video copied', async () => (await clipboard()).includes('This is from a video'));
+  ok('the panel can hand over the whole video', (await clipboard()).includes('bakery'));
   await page.run(`${O}.querySelector('.card .meaning .btn.quiet').click()`);
   await until('arabic', () => page.run(`${O}.querySelector('.card .arabic .big')?.textContent === 'مخبز'`));
   ok('Arabic appears for this word on request', true);
@@ -486,7 +498,7 @@ try {
   await page.run(`${O}.querySelector('.loop .btn').click()`);
   await until('part saved', () => page.run(`${O}.querySelector('.loop .btn').disabled`));
   ok('the part being repeated can be saved', true);
-  await page.run(`${O}.querySelector('.loop .ib').click()`);
+  await page.run(`${O}.querySelector('.loop .ib:not(.ask)').click()`);
   ok('stopping puts the speed back and clears the marks', await video('return v.playbackRate === 1') && await page.run(`${O}.querySelector('.loop').hidden && !document.querySelector('.wt-loop')`));
 
   await video('v.pause(); v.currentTime = 9.3;');
@@ -757,6 +769,7 @@ try {
   ok('my level lists ten words of the next level with their meanings', await app.run(`[...document.querySelectorAll('.nextlist span')].filter((s) => s.textContent).length >= 5`));
   await sleep(600);
   await app.shot('l-level.png');
+  await app.shot('l-level.png');
   const first = await app.run(`document.querySelector('.nextlist li').dataset.word`);
   await app.run(`document.querySelector('.nextlist li .btn').click()`);
   await until('known', () => app.run(`document.querySelector('.nextlist li').dataset.word !== ${JSON.stringify(first)}`));
@@ -769,6 +782,11 @@ try {
   ok('the words added are the ones that were listed', await app.run(`chrome.storage.local.get('words').then((d) => d.words.slice(0, 10).map((w) => w.word).join())`) === listed);
   ok('ten words go to review, with a meaning on each card', (await count()) === had + 10 && await app.run(`chrome.storage.local.get('words').then((d) => d.words.slice(0, 10).every((w) => !w.sentence && (w.card.definition || w.card.meaning)))`));
   await app.run(`window.scrollTo(0, document.body.scrollHeight)`); await sleep(500); await app.shot('l-added.png');
+  await app.front();
+  await app.run(`document.querySelector('nav .ask').click()`);
+  await until('free question', async () => (await app.run(`navigator.clipboard.readText()`)).includes('My question') || (await app.run(`navigator.clipboard.readText()`)).includes('سؤالي'));
+  ok('every page has a button for a question of your own, with your words in it', /Words I am learning now: |كلمات بتعلّمها دلوقتي: /.test(await app.run(`navigator.clipboard.readText()`)));
+  ok('and the next words each have one', await app.run(`[...document.querySelectorAll('.nextlist li')].every((li) => li.querySelector('.ask'))`));
   await app.run(`(() => { window.__played = []; const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { window.__played.push(this.src.slice(0, 5)); return play.call(this); }; })()`);
   const spoken = await app.run(`(() => { const li = document.querySelector('.nextlist li'); li.querySelector('.ib').click(); return li.dataset.word; })()`);
   await until('recording played', () => app.run(`window.__played.includes('blob:')`));

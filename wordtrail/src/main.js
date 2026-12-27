@@ -516,6 +516,7 @@
     globalThis.WT.setLang(data.prefs.help === 'en' ? 'en' : data.prefs.uiLang);
     subs.setLevel(data.prefs.level);
     globalThis.WT.setVoice(data.prefs.voice);
+    globalThis.WT.ask.setLearner(data.prefs);
     globalThis.WT.paint(data.prefs.theme);
     emit('prefs');
     if (native && native !== data.prefs.native) translate();

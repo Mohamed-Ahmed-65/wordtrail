@@ -14,6 +14,9 @@
 
   const openApp = (page) => send({ type: 'openApp', page }).catch(() => {});
   const head = el('header');
+  const pause = () => app.video()?.pause();
+  // The whole video, as far as one message can reasonably carry it.
+  const askVideo = WT.ask.button(() => state.lines.length && { kind: 'video', video: WT.ask.videoName(), text: state.lines.map((l) => l.text).join(' ').slice(0, 8000) }, { before: pause, empty: 'needLines' });
   const tabs = el('nav', { role: 'tablist' });
   const search = el('input', { type: 'search', className: 'search' });
   const body = el('div', { className: 'body' });
@@ -34,6 +37,7 @@
     panel.dir = WT.dir();
     head.replaceChildren(
       el('strong', { className: 'logo' }, WT.icon('trail'), 'WordTrail'),
+      askVideo,
       iconButton('close', t('close'), () => (state.sheet ? close() : app.setPref('panel', false))));
     tabs.replaceChildren(...['script', 'words', 'practice'].map((name) => el('button', {
       type: 'button', role: 'tab', 'aria-selected': String(tab === name), textContent: t(name),
@@ -54,7 +58,8 @@
         line.translation && state.prefs.help !== 'en' && state.prefs.translation !== 'off'
           ? el('p', { className: `tr ${state.prefs.translation === 'hover' ? 'later' : ''}`, dir: 'auto', textContent: line.translation })
           : ''),
-      iconButton('bookmark', t('saveSentence'), () => WT.saveChunk(line.text, line), { className: state.saved.has(line.text.toLowerCase()) ? 'ib on' : 'ib' })));
+      iconButton('bookmark', t('saveSentence'), () => WT.saveChunk(line.text, line), { className: state.saved.has(line.text.toLowerCase()) ? 'ib on' : 'ib' }),
+      WT.ask.button(() => ({ kind: 'line', text: line.text, ...WT.ask.around(line) }), { before: pause })));
     body.replaceChildren(rows.length ? el('ol', { className: 'lines' }, rows) : empty());
     filter();
     highlight();
@@ -115,7 +120,8 @@
           type: 'saveWord', word, sentence: source.text, translation: source.translation, time: Math.floor(source.start),
           url: `https://www.youtube.com/watch?v=${state.videoId}&t=${Math.floor(source.start)}s`
         }).catch(() => {});
-      }));
+      }),
+      WT.ask.button(() => ({ kind: 'word', word, ...WT.ask.around(state.lines[line]) }), { before: pause }));
     body.replaceChildren(
       el('div', { className: 'pad' }, fit(subs.study(state.lines, state.marks).percent), pick, picked, el('h3', { textContent: t('newWords', { n: words.length }) })),
       words.length ? el('ul', { className: 'vocab' }, words.slice(0, 150).map(item)) : el('p', { className: 'muted pad', textContent: t('noNew') }));

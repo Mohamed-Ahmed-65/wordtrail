@@ -282,3 +282,8 @@ main.history { max-width: 900px; }
 .test.result h1 { font-size: 64px; color: var(--accent-strong); margin: 0; }
 @media (max-width: 800px) { .ladder li { grid-template-columns: 34px 1fr; } .ladder li span { grid-column: 2; } }
 
+/* Copy for Claude */
+.btn.ask { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.btn.ask .icon { width: 16px; height: 16px; }
+nav > .ask { margin-top: auto; }
+
