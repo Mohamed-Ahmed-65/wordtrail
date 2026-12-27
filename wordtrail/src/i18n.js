@@ -179,7 +179,10 @@
     askTextDo: ['ده كلام كتبته. صحّحه بالإنجليزي واشرحلي الغلط.', 'I wrote this. Correct it in English and explain my mistakes.'],
     askQuizDo: ['ده سؤال من تمرين. ساعدني أفهم الإجابة الصح وليه.', 'This is an exercise question. Help me understand the right answer and why.'],
     askWords: ['كلمات بتعلّمها دلوقتي: {w}', 'Words I am learning now: {w}'],
-    askFree: ['سؤالي: ', 'My question: ']
+    askFree: ['سؤالي: ', 'My question: '],
+    saveTheWord: ['احفظ الكلمة', 'Save word'],
+    wayVideo: ['من الفيديو', 'Video'], wayListen: ['اسمع', 'Listen'], waySlow: ['ببطء', 'Slow'],
+    wayDictionary: ['القاموس', 'Dictionary'], wayRepeat: ['كرّر', 'Repeat']
   };
 
   let lang = 'ar';

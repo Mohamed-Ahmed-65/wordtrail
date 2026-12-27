@@ -412,14 +412,18 @@
   function renderCard() {
     const { word, line } = open;
     card.dir = WT.dir();
+    // The word first; then every way of hearing it, together, each with its name.
+    const way = (node, name) => { node.append(el('span', { textContent: t(name) })); return node; };
+    const fromVideo = state.source === 'track' && Boolean(line.times);
     card.replaceChildren(
       el('header', {},
         el('strong', { textContent: word, dir: 'ltr' }),
-        iconButton('sound', t('hearInVideo'), () => hear(), { className: 'ib hear' }),
-        el('button', { type: 'button', className: 'ib slow', title: t('hearSlow'), 'aria-label': t('hearSlow'), textContent: '0.6×', onclick: () => hear(0.6) }),
-        iconButton('book', t('fromDictionary'), () => { app.stopClip(); WT.speak(word); }, { className: 'ib dict' }),
-        iconButton('loop', t('repeatLine'), () => { resumeAfterCard = false; closeCard(); app.loop(line.start, line.end); }),
         iconButton('close', t('close'), closeCard)),
+      el('div', { className: 'listen', role: 'group', 'aria-label': t('listen') },
+        way(iconButton('sound', t('hearInVideo'), () => hear(), { className: 'ib hear' }), fromVideo ? 'wayVideo' : 'wayListen'),
+        way(el('button', { type: 'button', className: 'ib slow', title: t('hearSlow'), 'aria-label': t('hearSlow'), onclick: () => hear(0.6) }, el('b', { textContent: '0.6×', dir: 'ltr' })), 'waySlow'),
+        way(iconButton('book', t('fromDictionary'), () => { app.stopClip(); WT.speak(word); }, { className: 'ib dict' }), 'wayDictionary'),
+        way(iconButton('loop', t('repeatLine'), () => { resumeAfterCard = false; closeCard(); app.loop(line.start, line.end); }), 'wayRepeat')),
       el('p', { className: 'sentence', dir: 'ltr' }, sentenceWithMark(line.text, open.id)),
       meaningBox, actions, extraBox);
     extraBox.textContent = '';
@@ -504,7 +508,7 @@
     const { id, line } = open;
     const isSaved = state.saved.has(id);
     const isKnown = state.marks[id] === 'known';
-    const save = button(isSaved ? t('saved') : t('save'), async () => {
+    const save = button(isSaved ? t('saved') : t('saveTheWord'), async () => {
       save.disabled = true;
       const url = `https://www.youtube.com/watch?v=${state.videoId}&t=${Math.floor(line.start)}s`;
       const from = card.querySelector('header strong').getBoundingClientRect();
@@ -522,11 +526,15 @@
     const know = button(isKnown ? t('unknow') : t('know'), () => app.change({ type: 'mark', words: [id], status: isKnown ? 'learning' : 'known' })
       .then(closeCard, (e) => { extraBox.textContent = e.message; }));
     const kept = state.saved.has(line.text.toLowerCase());
-    const sentence = button(kept ? t('saved') : t('saveSentence'), () => saveChunk(line.text, line, card.querySelector('.sentence')));
+    // What to decide about the word comes first; the rest works on its sentence and stays quiet.
+    const tool = (name, label, onclick) => el('button', { type: 'button', className: 'tool', onclick }, icon(name), el('span', { textContent: label }));
+    const sentence = tool('bookmark', kept ? t('saved') : t('saveSentence'), () => saveChunk(line.text, line, card.querySelector('.sentence')));
     sentence.disabled = kept;
     const { word } = open;
-    const ask = WT.ask.button(() => ({ kind: 'word', word, ...WT.ask.around(line) }), { label: true, before: hold });
-    actions.replaceChildren(save, sentence, know, state.ai ? button(t('grammar'), grammar) : '', ask);
+    const ask = WT.ask.button(() => ({ kind: 'word', word, ...WT.ask.around(line) }), { label: true, className: 'tool', before: hold });
+    actions.replaceChildren(
+      el('div', { className: 'decide' }, save, know),
+      el('div', { className: 'more' }, sentence, state.ai ? tool('grammar', t('grammar'), grammar) : '', ask));
   }
 
   // A saved word flies into the WordTrail button.

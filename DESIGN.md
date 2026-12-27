@@ -57,6 +57,10 @@ The history page reads top to bottom: the habit (today's ring, strength, stage, 
 
 One road from A1 to the target, a bar per level: quiet fill for levels already held, accent and gold for words learned and being learned above them. The test shows one word at a time with two equal choices and nothing else.
 
+## The word card
+
+Read top to bottom: the word; the ways of hearing it as one named group; its sentence; its meaning; two equal choices about the word (save, know); then the sentence's tools as one quiet row. The meaning's button is the only solid one.
+
 ## Do's and Don'ts
 
 - Do keep at most two hinted words in a sentence.

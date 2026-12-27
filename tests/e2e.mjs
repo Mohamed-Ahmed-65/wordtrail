@@ -237,6 +237,7 @@ try {
   await page.run(`${P}.querySelector('header .ask').click()`);
   await until('video copied', async () => (await clipboard()).includes('This is from a video'));
   ok('the panel can hand over the whole video', (await clipboard()).includes('bakery'));
+  ok('the card keeps every action, grouped: four ways to hear, two choices, then the sentence tools', await page.run(`(() => { const c = ${O}.querySelector('.card'); const n = (q) => c.querySelectorAll(q).length; return n('.listen .ib') === 4 && n('.decide .btn') === 2 && n('.more .tool') === 3 && !!c.querySelector('header .ib'); })()`));
   await page.run(`${O}.querySelector('.card .meaning .btn.quiet').click()`);
   await until('arabic', () => page.run(`${O}.querySelector('.card .arabic .big')?.textContent === 'مخبز'`));
   ok('Arabic appears for this word on request', true);

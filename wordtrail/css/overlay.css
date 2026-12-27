@@ -61,14 +61,30 @@ button:focus-visible { outline: 2px solid var(--v-primary); outline-offset: 2px;
 .field p, .extra { white-space: pre-wrap; }
 .extra:not(:empty) { margin-top: 26px; border-top: 1px solid var(--border); padding-top: 8px; }
 /* Save stays in reach however long the explanation is. */
-.actions { position: sticky; bottom: -16px; display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 -16px; padding: 10px 0 16px; background: var(--surface); }
+.actions { position: sticky; bottom: -16px; display: grid; gap: 6px; margin: 8px 0 -16px; padding: 8px 0 10px; background: var(--surface); }
 .extra:not(:empty) { margin-bottom: 0; }
 .btn { font: inherit; cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 6px 16px; transition: border-color .15s, background-color .15s; }
 .btn:hover { border-color: var(--accent); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .btn.quiet { border-color: transparent; background: transparent; color: var(--accent); margin-inline-start: 6px; }
 .btn:disabled { opacity: .6; cursor: default; }
-.actions .btn { font-size: 13px; padding: 5px 11px; white-space: nowrap; }
+/* Two equal choices about the word. Neither shouts: the meaning's button is the only solid one. */
+.decide { display: flex; gap: 8px; }
+.decide .btn { flex: 1; padding: 6px 10px; white-space: nowrap; }
+.decide .btn.primary { background: var(--accent-soft); border-color: transparent; color: var(--on-accent-soft); }
+.decide .btn.primary:hover { border-color: var(--accent); }
+/* Named tools in equal columns: the ways of hearing at the top, the sentence's tools at the foot. */
+.listen, .more { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; }
+.listen { margin: 8px 0 10px; padding: 3px; border-radius: 16px; background: var(--surface-2); }
+.more { border-top: 1px solid var(--border); padding-top: 4px; }
+/* At the foot the names sit beside their icons: one short row, leaving the room to the explanation. */
+.more { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.more .tool { white-space: nowrap; flex-direction: row; align-items: center; justify-content: center; gap: 5px; padding: 5px 4px; }
+.more .icon { width: 15px; height: 15px; flex: none; }
+.listen .ib, .tool { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; width: auto; height: auto; padding: 6px 2px 4px; border: 0; border-radius: 13px; background: transparent; color: var(--muted); font: 600 11px/1.35 var(--font); text-align: center; cursor: pointer; transition: background-color .15s, color .15s; }
+.listen .ib:hover, .tool:hover:not(:disabled) { background: var(--accent-soft); color: var(--on-accent-soft); }
+.listen .icon, .tool .icon { width: 18px; height: 18px; }
+.tool:disabled { color: var(--accent); cursor: default; }
 
 .menu { z-index: 4; right: 12px; bottom: 58px; width: min(330px, calc(100% - 24px)); max-height: calc(100% - 70px); padding: 10px; }
 .group { padding: 4px 4px 8px; }
@@ -127,8 +143,9 @@ kbd { font: 600 11px var(--font); border: 1px solid var(--border); border-radius
 .dragging .handle, .dragging .chosen { transition: transform .15s; }
 
 /* The card while the video is saying its word. */
-.ib.slow { font: 700 11px var(--font); color: var(--muted); }
-.card.hearing .ib.hear { color: var(--accent); animation: saying .45s ease-in-out infinite alternate; }
+.ib.slow b { font-size: 12px; line-height: 18px; height: 18px; }
+.card.hearing .ib.hear { color: var(--accent); }
+.card.hearing .ib.hear .icon { animation: saying .45s ease-in-out infinite alternate; }
 .card.hearing .sentence mark { background: var(--accent); color: var(--on-accent); }
 @keyframes saying { to { transform: scale(1.22); } }
 
