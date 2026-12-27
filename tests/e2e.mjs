@@ -1,0 +1,708 @@
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { cpSync, readFileSync, writeFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const source = process.argv[2] || fileURLToPath(new URL('../wordtrail', import.meta.url));
+const shots = process.argv[3] || mkdtempSync(join(tmpdir(), 'wordtrail-shots-'));
+console.log('screenshots:', shots);
+// today and two days ago, the way the extension names its days
+const dayKey = (back = 0) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - back); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const TODAY = dayKey(), EARLIER = dayKey(2);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const EN = [[1, 'She runs a small bakery downtown.'], [5, 'The fragrant bread smells wonderful every morning.'], [9, 'Customers queue outside before sunrise.'], [13, 'Her secret ingredient is patience.'], [17, 'Come and taste the difference yourself.']];
+const AR = ['هي بتدير مخبز صغير في وسط البلد.', 'ريحة العيش تحفة كل صبح.', 'الزباين بيقفوا طابور قبل الشروق.', 'سرها هو الصبر.', 'تعالى دوق الفرق بنفسك.'];
+const track = (texts) => JSON.stringify({ events: texts.map((t, i) => ({ tStartMs: EN[i][0] * 1000, dDurationMs: 3500, segs: [{ utf8: t }] })) });
+const PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#fff;display:flex;gap:16px;padding:16px;font-family:sans-serif">
+<div id="primary" style="width:854px"><div id="movie_player" class="html5-video-player" style="position:relative;width:854px;height:480px;background:linear-gradient(135deg,#3b4a5a,#1c232b)">
+<video style="width:100%;height:100%"></video><div class="ytp-chrome-bottom" style="position:absolute;left:12px;right:12px;bottom:0;height:48px;z-index:59;color:#fff"><div class="ytp-progress-bar" style="position:absolute;left:0;right:0;top:-4px;height:4px;background:#8886"></div><button class="ytp-subtitles-button" aria-pressed="false" style="margin-top:14px">CC</button><div class="ytp-right-controls" style="float:right;height:48px"></div></div></div></div>
+<div id="secondary" style="width:400px"><div id="secondary-inner"></div></div>
+<script>
+const rate=8000,n=rate*60,b=new ArrayBuffer(44+n),v=new DataView(b),t=(o,x)=>[...x].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));t(0,"RIFF");v.setUint32(4,36+n,true);t(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate,true);v.setUint16(32,1,true);v.setUint16(34,8,true);t(36,"data");v.setUint32(40,n,true);new Uint8Array(b,44).forEach((_,i,u)=>u[i]=128+50*Math.sin(i*0.35));
+document.querySelector("video").src=URL.createObjectURL(new Blob([b],{type:"audio/wav"}));
+document.querySelector("#movie_player").getPlayerResponse=()=>({videoDetails:{videoId:"abc",title:"How a small bakery starts its day, before the whole town wakes up",author:"Slow English"},captions:{playerCaptionsTracklistRenderer:{captionTracks:[{languageCode:"ar"},{languageCode:"en"},{languageCode:"en",kind:"asr"}]}}});
+const cc=document.querySelector(".ytp-subtitles-button");cc.onclick=()=>{const on=cc.getAttribute("aria-pressed")!=="true";cc.setAttribute("aria-pressed",on);if(on){const x=new XMLHttpRequest();x.open("GET","/api/timedtext?v=abc&lang=en&fmt=json3");x.send();}};
+</script>`;
+const AUTO = JSON.stringify({ events: EN.map(([at, text]) => ({ tStartMs: at * 1000, dDurationMs: 3500, segs: text.replace(/\./g, '').toLowerCase().split(' ').map((w, i) => ({ utf8: (i ? ' ' : '') + w, tOffsetMs: i * 500 })) })) });
+const requests = [];
+// stand-in thumbnails: a plain picture of a sensible size
+import { deflateSync, crc32 } from 'node:zlib';
+function png(w, h, [r, g, b]) {
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const body = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body)); return Buffer.concat([len, body, crc]); };
+  const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2;
+  const rows = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; const k = 1 - 0.5 * (x / w) - 0.3 * (y / h); rows[o] = r * k; rows[o + 1] = g * k; rows[o + 2] = b * k; }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+const colours = [[120, 190, 170], [190, 150, 220], [230, 170, 120], [130, 170, 230]];
+const server = createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname.startsWith('/thumb/')) {
+      if (url.pathname.includes('maxresdefault')) { res.statusCode = 404; return res.end(); }
+      res.setHeader('content-type', 'image/png'); res.setHeader('access-control-allow-origin', '*');
+      return res.end(png(640, 360, colours[url.pathname.length % 4]));
+    }
+    if (url.pathname === '/watch') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(PAGE); }
+    if (url.pathname === '/api/timedtext') {
+      requests.push(url.search);
+      res.setHeader('content-type', 'application/json; charset=utf-8');
+      if (url.searchParams.get('kind') === 'asr') return res.end(AUTO);
+      return res.end(url.searchParams.get('lang') === 'ar' || url.searchParams.get('tlang') ? track(AR) : track(EN.map((e) => e[1])));
+    }
+    res.setHeader('content-type', 'application/json; charset=utf-8');
+    if (url.pathname.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'test-model' }] }));
+    if (!url.pathname.endsWith('/chat/completions')) { res.statusCode = 404; return res.end(); }
+    const prompt = JSON.parse(body).messages[1].content;
+    const content = prompt.includes('only a JSON object') ? JSON.stringify({ meaning: 'مخبز', definition: 'a shop that makes bread', synonyms: 'bread shop, bake house', pos: 'اسم', ipa: 'ˈbeɪkəri', example: 'The bakery opens early.', exampleMeaning: 'المخبز بيفتح بدري.', tip: 'go to the bakery', level: 'B1' })
+      : prompt.includes('most useful') ? JSON.stringify([{ word: 'fragrant', meaning: 'ريحته حلوة' }, { word: 'patience', meaning: 'الصبر' }])
+      : prompt.includes('probably does not know') ? JSON.stringify([{ word: 'bakery', ar: 'مخبز', en: 'bread shop' }, { word: 'fragrant', ar: 'ريحته حلوة', en: 'smells good' }, { word: 'sunrise', ar: 'الشروق', en: 'early morning' }, { word: 'patience', ar: 'الصبر', en: 'calm waiting' }, { word: 'customers', ar: 'زباين', en: 'buyers' }, { word: 'difference', ar: 'الفرق', en: 'what changes' }])
+      : prompt.includes('JSON array') ? JSON.stringify([{ question: 'What does she run?', options: ['A bakery', 'A bank', 'A school', 'A farm'], answer: 0 }])
+      : 'إجابة تجريبية';
+    res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+  });
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+const work = mkdtempSync(join(tmpdir(), 'wt-'));
+const ext = join(work, 'ext');
+cpSync(source, ext, { recursive: true });
+const manifest = JSON.parse(readFileSync(join(ext, 'manifest.json')));
+manifest.host_permissions.push('http://127.0.0.1/*'); // test copy only
+for (const c of manifest.content_scripts) c.matches.push('http://127.0.0.1/*');
+manifest.web_accessible_resources[0].matches.push('http://127.0.0.1/*');
+writeFileSync(join(ext, 'manifest.json'), JSON.stringify(manifest));
+// the test page is not on youtube.com, so let it hear about changes too
+writeFileSync(join(ext, 'background.js'), readFileSync(join(ext, 'background.js'), 'utf8').replace("url: 'https://www.youtube.com/*'", "url: ['https://www.youtube.com/*', 'http://127.0.0.1/*']"));
+
+writeFileSync(join(ext, 'history.js'), readFileSync(join(ext, 'history.js'), 'utf8').replace("'https://i.ytimg.com/vi/'", `'${origin}/thumb/'`));
+// Branded Chrome no longer loads unpacked extensions from the command line: use Chromium (`npx playwright install chromium`).
+const chromeExe = process.env.CHROMIUM_PATH || join(process.env.LOCALAPPDATA, 'ms-playwright/chromium-1234/chrome-win64/chrome.exe');
+const profile = join(work, 'profile');
+const browser = spawn(chromeExe, ['--headless=new', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+  `--load-extension=${ext}`, '--window-size=1320,900', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
+
+let socket, next = 1;
+const waiting = new Map(), errors = [];
+const cdp = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+  const late = setTimeout(() => reject(new Error("CDP timeout " + method + " " + JSON.stringify(params).slice(0, 160))), 15000);
+  const done = resolve; resolve = (v) => { clearTimeout(late); done(v); };
+  const id = next++; waiting.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params, sessionId }));
+});
+async function until(what, check) {
+  for (let i = 0; i < 120; i++) { const value = await check(); if (value) return value; await sleep(100); }
+  throw new Error('Timed out: ' + what);
+}
+const ok = (name, value) => { if (!value) throw new Error('check failed: ' + name); console.log('ok:', name); };
+async function open(url) {
+  const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true });
+  await cdp('Runtime.enable', {}, sessionId); await cdp('Page.enable', {}, sessionId);
+  await cdp('Page.navigate', { url }, sessionId);
+  const run = async (expression) => {
+    const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }, sessionId);
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description + ' in ' + expression);
+    return r.result.value;
+  };
+  const front = () => cdp('Target.activateTarget', { targetId });
+  const shot = async (name) => {
+    await front(); await sleep(250);
+    const { data } = await cdp('Page.captureScreenshot', {}, sessionId);
+    writeFileSync(join(shots, name), Buffer.from(data, 'base64'));
+  };
+  const key = async (code, text) => {
+    await front();
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, code, key: text, ...(type === 'keyDown' && text.length === 1 ? { text } : {}) }, sessionId);
+  };
+  const scheme = (value) => cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }, sessionId);
+  const mouse = async (points) => {
+    await front();
+    const send = (type, [x, y], buttons) => cdp('Input.dispatchMouseEvent', { type, x, y, buttons, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', clickCount: 1 }, sessionId);
+    await send('mouseMoved', points[0], 0);
+    await send('mousePressed', points[0], 1);
+    for (const p of points.slice(1)) await send('mouseMoved', p, 1);
+    await send('mouseReleased', points.at(-1), 0);
+  };
+  const hover = async ([x, y]) => { await front(); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0, button: 'none' }, sessionId); };
+  return { run, shot, key, front, scheme, mouse, hover };
+}
+
+console.log("starting");
+try {
+  const portFile = join(profile, 'DevToolsActivePort');
+  await until('browser start', () => existsSync(portFile));
+  await sleep(500);
+  const [port, path] = readFileSync(portFile, 'utf8').trim().split('\n');
+  socket = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+  await new Promise((r, j) => { socket.onopen = r; socket.onerror = j; });
+  socket.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description);
+    if (m.method === 'Runtime.consoleAPICalled' && ['warning', 'error'].includes(m.params.type)) errors.push(m.params.args.map((a) => a.value || a.description).join(' '));
+    const w = waiting.get(m.id); if (!w) return; waiting.delete(m.id);
+    m.error ? w.reject(new Error(m.error.message)) : w.resolve(m.result);
+  };
+  const base = await until('extension loaded', async () => {
+    for (const t of (await cdp('Target.getTargets')).targetInfos.filter((t) => t.type === 'service_worker')) {
+      const { sessionId } = await cdp('Target.attachToTarget', { targetId: t.targetId, flatten: true });
+      const r = await cdp('Runtime.evaluate', { expression: 'chrome.runtime.getManifest().name', returnByValue: true }, sessionId);
+      if (r.result.value === 'WordTrail') return t.url.replace('background.js', '');
+    }
+  });
+
+  const app = await open(base + 'app.html#settings');
+  await until('settings', () => app.run(`!!document.querySelector('select option[value="custom"]')`));
+  await app.run(`(() => { const p = [...document.querySelectorAll('select')].find((s) => s.querySelector('option[value="custom"]')); p.value = 'custom'; p.dispatchEvent(new Event('change'));
+    const inputs = p.closest('section').querySelectorAll('input'); inputs[0].value = '${origin}/v1'; inputs[2].value = 'test-model';
+    [...p.closest('section').querySelectorAll('button')].at(-1).click(); })()`);
+  await until('ai test', () => app.run(`document.body.textContent.includes('إجابة تجريبية')`));
+  ok('settings save and test with a stand-in AI', true);
+
+  const page = await open(origin + '/watch?v=abc');
+  await page.front();
+  const O = `document.querySelector('#wordtrail-overlay')?.shadowRoot`;
+  const P = `document.querySelector('#wordtrail-panel')?.shadowRoot`;
+  const B = `document.querySelector('#wordtrail-button')?.shadowRoot`;
+  const video = (code) => page.run(`(async () => { const v = document.querySelector('video'); ${code} })()`);
+  const word = (w) => `[...${O}.querySelectorAll('.en .w')].find((x) => x.textContent.toLowerCase() === '${w}')`;
+  const pref = async (label) => {
+    if (await page.run(`${O}.querySelector('.menu').hidden`)) await page.run(`${B}.querySelector('.wt').click()`);
+    await page.run(`[...${O}.querySelectorAll('.menu .seg button')].find((x) => x.textContent === '${label}').click()`);
+    await until('pressed ' + label, () => page.run(`[...${O}.querySelectorAll('.menu .seg button')].find((x) => x.textContent === '${label}').getAttribute('aria-pressed') === 'true'`));
+    await page.run(`${B}.querySelector('.wt').click()`);
+  };
+
+  await until('captions', () => requests.some((q) => q.includes('lang=ar')));
+  await video('v.currentTime = 1.2; await v.play();');
+  await until('subtitle', () => page.run(`${O}?.querySelector('.en').textContent.includes('small bakery')`));
+  ok('one sentence on the video, YouTube captions hidden', await page.run(`document.documentElement.classList.contains('wt-hide-captions')`));
+  await until('column', () => page.run(`document.querySelectorAll('#secondary-inner > #wordtrail-panel').length === 1 && ${P}.querySelectorAll('.lines li').length === 5`));
+  ok('the transcript sits beside the video, not on it', await page.run(`(() => { const p = document.querySelector('#wordtrail-panel').getBoundingClientRect(); const v = document.querySelector('#movie_player').getBoundingClientRect(); return p.left >= v.right && Math.abs(p.height - v.height) < 2; })()`));
+  ok('and the video keeps playing', await video('return !v.paused'));
+  ok('Arabic line is blurred until hover', await until('tr', () => page.run(`${O}.querySelector('.tr').classList.contains('peek') && ${O}.querySelector('.tr').textContent.includes('مخبز')`)));
+  await sleep(400);
+  ok('words light up with the voice', await page.run(`!!${O}.querySelector('.tok.now') && !!${O}.querySelector('.tok.later')`));
+  ok('the button sits in the control bar', await page.run(`document.querySelector('.ytp-right-controls').firstElementChild?.id === 'wordtrail-button'`));
+  await until('hints', () => page.run(`${O}.querySelector('.w.hard[data-gloss="مخبز"]') !== null`));
+  ok('hard words get a short Arabic hint, at most two a sentence', await page.run(`${O}.querySelectorAll('.w.hard').length <= 2`));
+  ok('no dots on the progress bar before you save anything', await page.run(`document.querySelectorAll('.wt-dots i').length === 0`));
+  await video('v.currentTime = 2.4;');
+  await sleep(400);
+  await page.shot('watch.png');
+
+  await video('v.pause(); v.currentTime = 2.4;');
+  await page.run(`${B}.querySelector('.wt').click()`);
+  await sleep(350);
+  await page.shot('menu.png');
+  await page.run(`${B}.querySelector('.wt').click()`);
+  await pref('English');
+  await until('english hints', () => page.run(`${O}.querySelector('.w.hard[data-gloss="bread shop"]') !== null`));
+  ok('English only: hints in English, no Arabic line', await page.run(`${O}.querySelector('.tr').hidden`));
+  await video('v.currentTime = 2.4;');
+  await sleep(300);
+  await page.shot('english.png');
+
+  await video('await v.play();');
+  await page.run(`${word('bakery')}.click()`);
+  ok('word card opens and pauses', await video('return v.paused') && await page.run(`!${O}.querySelector('.card').hidden`));
+  await page.run(`${O}.querySelector('.card .meaning .btn.primary').click()`);
+  await until('meaning', () => page.run(`${O}.querySelector('.card .big')?.textContent === 'a shop that makes bread'`));
+  ok('the meaning is in English, with no Arabic on screen', await page.run(`!/[\\u0600-\\u06FF]/.test(${O}.querySelector('.card .meaning').textContent)`));
+  ok('the card itself speaks English', await page.run(`${O}.querySelector('.card').textContent.includes('Similar words') && ${O}.querySelector('.card').textContent.includes('Show in Arabic')`));
+  await page.run(`${O}.querySelector('.card .meaning .btn.quiet').click()`);
+  await until('arabic', () => page.run(`${O}.querySelector('.card .arabic .big')?.textContent === 'مخبز'`));
+  ok('Arabic appears for this word on request', true);
+  await sleep(350);
+  ok('the Arabic and the Save button are both in view', await page.run(`(() => { const c = ${O}.querySelector('.card').getBoundingClientRect(); return ['.arabic .big', '.actions .btn.primary'].every((q) => { const r = ${O}.querySelector('.card ' + q).getBoundingClientRect(); return r.top >= c.top && r.bottom <= c.bottom; }); })()`));
+  await page.shot('card.png');
+  await page.run(`${O}.querySelector('.card .actions .btn.primary').click()`);
+  await until('saved', () => page.run(`${O}.querySelector('.card .actions .btn.primary').disabled`));
+  await until('counter', () => page.run(`${B}.querySelector('b').textContent === '1'`));
+  await until('learning colour', () => page.run(`${O}.querySelector('.en .w[data-word="bakery"]').dataset.mark === 'learning'`));
+  ok('saved word is marked and counted on the button', true);
+  await until('dots', () => page.run(`document.querySelectorAll('.wt-dots i').length === 1`));
+  ok('your saved word gets a dot on the progress bar', true);
+  await until('taping', () => page.run(`!${O}.querySelector('.taping').hidden`));
+  ok('saving records the sentence from the video, and says so', true);
+  await page.key('Escape', 'Escape');
+  await until('card closed', () => page.run(`${O}.querySelector('.card').hidden`));
+  const stored = (word) => app.run(`chrome.storage.local.get('audio:${word}').then((d) => { const a = d['audio:${word}']; return a ? { size: a.audio.length, from: a.from, to: a.to, type: a.audio.slice(0, 22) } : null })`);
+  const clip = await until('sound stored', () => stored('bakery'));
+  console.log('stored sound:', JSON.stringify(clip));
+  ok('the card keeps the sound, with the word marked inside it', clip.type.startsWith('data:audio/webm') && clip.size > 2000 && clip.to > clip.from && clip.from > 0.5);
+  await until('resumed', () => video('return !v.paused'));
+  ok('Escape closes the card and the video carries on after recording', await page.run(`${O}.querySelector('.taping').hidden`));
+  await pref('عربي');
+
+  await page.key('KeyD', 'd');
+  await until('next line', () => video('return v.currentTime >= 5 && v.currentTime < 7'));
+  await page.key('KeyA', 'a');
+  await until('previous line', () => video('return v.currentTime >= 1 && v.currentTime < 3'));
+  ok('A and D move by sentence', true);
+
+  await page.key('KeyQ', 'q');
+  await sleep(600);
+  await video('v.currentTime = 3; await v.play();');
+  await until('held', () => video('return v.paused && v.currentTime > 4 && v.currentTime < 4.6')).catch(async (e) => {
+    console.log(await video('return [v.currentTime, v.paused, v.playbackRate]'), await page.run(`[${O}.querySelector('.en').textContent, ${O}.querySelectorAll('.after .btn').length, ${B}.querySelector('.wt').className, document.visibilityState, ${O}.querySelector('.menu').hidden]`));
+    throw e;
+  });
+  await until('study bar', () => page.run(`${O}.querySelectorAll('.after .btn').length === 3`));
+  ok('study mode holds after the sentence and offers replay, translate, continue', await page.run(`${O}.querySelector('.en').textContent.includes('small bakery')`));
+  await sleep(350);
+  await page.shot('study.png');
+  await page.run(`${O}.querySelector('.after .btn.strong').click()`);
+  await until('continues', () => video('return v.currentTime > 5.4'));
+  ok('continue plays on', await video('return !v.paused'));
+
+  await video('v.pause();');
+  await pref('اتحدّى');
+  await video('v.currentTime = 9.2; await v.play();');
+  await until('gap', () => page.run(`!!${O}.querySelector('.w.gap') && ${O}.querySelectorAll('.pick').length === 3`));
+  await until('held for the answer', () => video('return v.paused && v.currentTime > 12')).catch(async (e) => {
+    console.log(await video('return [v.currentTime, v.paused, v.ended, v.playbackRate]'), await page.run(`[${O}.querySelector('.en').textContent, ${O}.querySelectorAll('.pick').length, !!${O}.querySelector('.w.gap'), ${O}.querySelector('.loop').hidden]`));
+    throw e;
+  });
+  ok('challenge hides a word and waits', true);
+  await sleep(300);
+  await page.shot('challenge.png');
+  await page.run(`{ const g = ${O}.querySelector('.w.gap'); [...${O}.querySelectorAll('.pick')].find((x) => x.textContent !== g.dataset.word).click() }`);
+  ok('a wrong pick is ruled out', await page.run(`${O}.querySelectorAll('.pick:disabled').length === 1`));
+  await page.run(`{ const g = ${O}.querySelector('.w.gap'); [...${O}.querySelectorAll('.pick')].find((x) => x.textContent === g.dataset.word).click() }`);
+  ok('the right word fills the gap and playback goes on', await until('won', () => page.run(`!!${O}.querySelector('.w.won') && !document.querySelector('video').paused`)));
+  await video('v.pause();');
+  await pref('تفرّج');
+
+  // the column beside the video
+  const column = () => page.run(`!!document.querySelector('#secondary-inner > #wordtrail-panel')`);
+  await page.run(`${P}.querySelectorAll('.time')[2].click()`);
+  await until('seek from column', () => video('return v.currentTime >= 9 && v.currentTime < 11'));
+  ok('a time in the column jumps the video and the column stays', await column());
+  await video('v.pause();');
+  await page.key('KeyE', 'e');
+  await until('column hidden', async () => !(await column()));
+  await page.key('KeyE', 'e');
+  await until('column back', column);
+  ok('E hides and shows the column', true);
+  await sleep(300);
+  await page.shot('column.png');
+  await pref('English');
+  await until('english column', () => page.run(`${P}.querySelector('nav button').textContent === 'Transcript'`));
+  ok('English: the column has no Arabic at all', await page.run(`!/[\\u0600-\\u06FF]/.test(${P}.querySelector('.panel').textContent)`));
+  await page.shot('column-en.png');
+  await pref('عربي');
+  await until('arabic column', () => page.run(`${P}.querySelectorAll('.tr').length === 5`));
+  ok('Arabic: the column shows the translation', true);
+
+  // full screen or Shorts have no column: the same panel opens over the video
+  await page.run(`document.querySelector('#secondary').style.display = 'none'`);
+  await until('column gone', () => page.run(`!document.querySelector('#wordtrail-panel')`));
+  await page.key('KeyE', 'e');
+  await until('transcript', () => page.run(`${P}?.querySelectorAll('.lines li').length === 5`));
+  ok('with no column, E opens it over the video', await page.run(`document.querySelector('#movie_player #wordtrail-panel') !== null && ${O}.querySelector('.dock').hidden`));
+  await sleep(400);
+  await page.shot('sheet.png');
+  await page.run(`${P}.querySelector('.lines .w').click()`);
+  await until('card over sheet', () => page.run(`!${O}.querySelector('.card').hidden`));
+  await page.key('Escape', 'Escape');
+  await sleep(200);
+  ok('Escape closes only the card first', await page.run(`${O}.querySelector('.card').hidden && !!document.querySelector('#wordtrail-panel')`));
+  await page.run(`${P}.querySelectorAll('nav button')[1].click()`);
+  await until('word list', () => page.run(`${P}.querySelectorAll('.vocab li').length > 4`));
+  await page.run(`${P}.querySelector('.body .btn.wide').click()`);
+  await until('picks', () => page.run(`${P}.querySelectorAll('.picks .choice').length === 2`));
+  ok('new words and AI picks listed', true);
+  await page.run(`${P}.querySelectorAll('.vocab li')[0].querySelectorAll('.ib')[1].click()`);
+  await sleep(400);
+  await page.run(`${P}.querySelectorAll('nav button')[2].click()`);
+  await page.run(`${P}.querySelectorAll('.choice')[0].click()`);
+  await until('gap question', () => page.run(`${P}.querySelector('.quote')?.textContent.includes('_____')`));
+  await page.run(`${P}.querySelector('.option').click()`);
+  ok('fill the gap marks the answer', await page.run(`!!${P}.querySelector('.option.right')`));
+  await page.run(`${P}.querySelector('.ex-head .btn').click()`);
+  await page.run(`${P}.querySelectorAll('.choice')[1].click()`);
+  await page.run(`{ const a = ${P}.querySelector('textarea'); a.value = 'she runs the bread customers her come'; ${P}.querySelector('.row .btn.primary').click() }`);
+  ok('dictation is scored', await page.run(`!!${P}.querySelector('.hit') && !!${P}.querySelector('.miss')`));
+  await page.shot('dictation.png');
+  await page.run(`${P}.querySelector('.ex-head .btn').click()`);
+  await page.run(`${P}.querySelectorAll('.choice')[3].click()`);
+  await until('comprehension', () => page.run(`${P}.querySelector('.quote')?.textContent.includes('What does she run')`));
+  ok('comprehension questions', true);
+  await page.key('Escape', 'Escape');
+  await until('sheet closed', () => page.run(`!document.querySelector('#wordtrail-panel')`));
+  ok('Escape closes the sheet', await until('dock back', () => page.run(`!${O}.querySelector('.dock').hidden`)));
+  await page.run(`document.querySelector('#secondary').style.display = ''`);
+  await until('column again', column);
+
+  await video('v.currentTime = 59.3; await v.play();');
+  await until('finale', () => page.run(`!${O}.querySelector('.finale').hidden`));
+  ok('the end of the video offers the saved words', await page.run(`${O}.querySelectorAll('.moments button').length === 1`));
+  await sleep(500);
+  await page.shot('finale.png');
+  await page.run(`${O}.querySelector('.moments button').click()`);
+  await until('moment', () => video('return v.currentTime >= 1 && v.currentTime < 3 && !v.paused'));
+  ok('tapping a word replays its moment', true);
+  await video('v.pause();');
+
+  // flashcards
+  await app.front();
+  await app.run(`location.hash = '#review'`);
+  await until('card', () => app.run(`!!document.querySelector('.flashcard .face')`));
+  ok('review shows two new words', await app.run(`document.querySelector('.count.new').textContent.includes('2')`));
+  await app.key('Space', ' ');
+  await until('ratings', () => app.run(`document.querySelectorAll('.rate').length === 4`));
+  console.log('intervals offered:', await app.run(`[...document.querySelectorAll('.rate small')].map((s) => s.textContent).join(' | ')`));
+  await app.shot('review.png');
+  await app.key('Digit4', '4');
+  await until('next card', () => app.run(`document.querySelectorAll('.rate').length === 0 && document.querySelector('.count.new').textContent.includes('1')`));
+  ok('rating with the keyboard moves on', true);
+  // the review pages with English chosen: the video's sound, and Arabic only when asked for
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'en' } })`);
+  await app.run(`location.hash = '#words'`);
+  await until('words in english', () => app.run(`document.documentElement.lang === 'en' && !!document.querySelector('.wordlist .sound')`));
+  ok('My words shows no Arabic when English is chosen', await app.run(`!/[\\u0600-\\u06FF]/.test(document.querySelector('.wordlist').textContent)`));
+  ok('a recorded word has the video sound button', await app.run(`!!document.querySelector('.wordlist .sound.real[title="Sound from the video"]')`));
+  await app.run(`(() => { const real = AudioBufferSourceNode.prototype.start; window.played = []; AudioBufferSourceNode.prototype.start = function (...a) { window.played.push([this.buffer.duration, ...a, this.buffer.getChannelData(0).reduce((m, x) => Math.max(m, Math.abs(x)), 0)]); return real.apply(this, a); }; })()`);
+  await app.run(`document.querySelector('.wordlist .sound.real').click()`);
+  const played = await until('played', () => app.run(`window.played[0] || null`));
+  console.log('played [length, when, from, how long, loudest]:', JSON.stringify(played.map((x) => Math.round(x * 100) / 100)));
+  ok('it plays just the word out of the recording, and the recording is not silent', played[0] > 3 && played[3] < 1.5 && played[4] > 0.05);
+  await app.shot('mywords-en.png');
+  await app.run(`location.hash = '#review'`);
+  await until('card en', () => app.run(`!!document.querySelector('.flashcard .face')`));
+  await app.run(`document.querySelector('.flashcard .btn.primary').click()`);
+  await until('back en', () => app.run(`document.querySelectorAll('.rate').length === 4`));
+  ok('the back of a card has no Arabic on screen, only a button for it', await app.run(`(() => { const f = document.querySelector('.flashcard .face'); return !/[\\u0600-\\u06FF]/.test(f.textContent); })()`));
+  await app.shot('review-en.png');
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'ar' } })`);
+  await app.run(`location.hash = '#home'`);
+  await sleep(600);
+  await app.run(`location.hash = '#review'`);
+  await until('card ar', () => app.run(`document.documentElement.lang === 'ar' && !!document.querySelector('.flashcard .face')`));
+  await app.run(`document.querySelector('.flashcard .btn.primary').click()`);
+  await until('ratings again', () => app.run(`document.querySelectorAll('.rate').length === 4`));
+  await app.run(`document.querySelector('.rate.r3').click()`);
+  await until('third', () => app.run(`document.querySelectorAll('.rate').length === 0`));
+  ok('a card in learning stays in the session', await app.run(`document.querySelector('.count.learning').textContent.includes('1')`));
+
+  // live dashboard
+  const home = await open(base + 'app.html#home');
+  await until('tiles', () => home.run(`document.querySelectorAll('.tile').length === 8`));
+  const total = () => home.run(`Number(document.querySelectorAll('.tile strong')[4].textContent)`);
+  ok('dashboard counts the saved words', await total() === 2);
+  await app.run(`chrome.runtime.sendMessage({ type: 'saveWord', word: 'sunrise', sentence: 'Customers queue outside before sunrise.' })`);
+  await until('live update', async () => (await total()) === 3);
+  ok('dashboard updates by itself', true);
+  ok('heatmap ends on today, with its activity', await home.run(`(() => { const c = document.querySelector('.heat').lastElementChild; return c.dataset.level !== '0' && c.dataset.day === '${TODAY}'; })()`));
+  console.log('time zone:', await home.run(`Intl.DateTimeFormat().resolvedOptions().timeZone`));
+  await home.shot('home.png');
+  await home.scheme('dark');
+  await home.shot('home-dark.png');
+
+  // a word saved without sound picks it up when its sentence next plays
+  await page.front();
+  await sleep(400);
+  await video('v.muted = false; v.volume = 1; v.playbackRate = 1; v.currentTime = 8.4; await v.play();');
+  const later = await until('overheard', () => app.run(`chrome.storage.local.get('audio:sunrise').then((d) => d['audio:sunrise'] ? [d['audio:sunrise'].from, d['audio:sunrise'].to] : null)`));
+  console.log('overheard word at:', JSON.stringify(later.map((x) => Math.round(x * 100) / 100)));
+  ok('a word saved without sound gets it when its sentence plays by, with no jump back', await video('return v.currentTime > 12 && !v.paused'));
+  await video('v.pause();');
+  await app.front();
+  await app.run(`location.hash = '#words'`);
+  await until('word page', () => app.run(`document.querySelectorAll('.wordlist li').length === 3`));
+  ok('saved words listed', true);
+  await app.run(`location.hash = '#welcome'`);
+  await until('welcome', () => app.run(`document.querySelectorAll('.steps li').length === 4`));
+  await app.scheme('light');
+  await app.shot('welcome.png');
+  await app.run(`location.hash = '#words'`);
+  await until('words again', () => app.run(`document.querySelectorAll('.wordlist li').length === 3`));
+  await app.shot('mywords.png');
+  await app.run(`location.hash = '#settings'`);
+  await until('settings again', () => app.run(`document.querySelectorAll('.panel').length === 4`));
+  await app.shot('settings.png');
+  await app.run(`location.hash = '#home'`);
+  await until('home again', () => app.run(`document.querySelectorAll('.tile').length === 8`));
+  await app.run(`window.scrollTo(0, document.body.scrollHeight)`);
+  await app.shot('home-bottom.png');
+  const popup = await open(base + 'popup.html');
+  await until('popup', () => popup.run(`document.querySelectorAll('.tiles div').length === 3`));
+  await popup.shot('popup.png');
+  ok('popup and welcome page render', true);
+  // hearing a word from the video, repeating a part, and chunks
+  await page.front();
+  ok('word times are taken from the automatic captions', requests.some((q) => q.includes('kind=asr')));
+  const middle = (expression) => page.run(`(() => { const r = ${expression}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await video('v.pause(); v.muted = true; v.currentTime = 1.5;');
+  await sleep(500);
+  await page.run(`${word('bakery')}.click()`);
+  await page.run(`${O}.querySelector('.card .ib.hear').click()`);
+  await until('word playing', () => page.run(`${O}.querySelector('.card').classList.contains('hearing')`));
+  const during = await video('return [v.currentTime, v.muted]');
+  ok('the speaker plays the word from the video at its real time, with sound', during[0] >= 2.9 && during[0] < 3.6 && !during[1]);
+  await until('back', () => video('return v.paused && Math.abs(v.currentTime - 1.5) < 0.05'));
+  ok('then puts the video back, mute included, with the card still open', await video('return v.muted') && await page.run(`!${O}.querySelector('.card').hidden && !${O}.querySelector('.card').classList.contains('hearing')`));
+  await page.key('Escape', 'Escape');
+
+  await video('v.muted = false; v.currentTime = 5.2; await v.play();');
+  await until('line 2', () => page.run(`${O}.querySelector('.en').textContent.includes('fragrant')`));
+  await page.key('KeyR', 'r');
+  await until('loop bar', () => page.run(`!${O}.querySelector('.loop').hidden && !!document.querySelector('.wt-loop')`));
+  ok('R repeats the sentence, marked on the progress bar', await page.run(`${O}.querySelector('.times').textContent === '0:05.0 – 0:08.5'`));
+  await until('two laps', () => page.run(`${O}.querySelector('.laps').textContent === '2×'`));
+  ok('it keeps coming back to the start and counts the laps', await video('return v.currentTime >= 4.9 && v.currentTime < 8.6 && !v.paused'));
+  await page.run(`[...${O}.querySelectorAll('.loop .seg button')][0].click()`);
+  ok('it can be slowed down', await video('return v.playbackRate === 0.5'));
+  await page.run(`[...${O}.querySelectorAll('.loop .seg button')][2].click()`);
+  await page.run(`${O}.querySelector('.handle.a').focus()`);
+  await page.key('ArrowRight', 'ArrowRight');
+  await until('nudged', () => page.run(`${O}.querySelector('.times').textContent.startsWith('0:05.5')`));
+  ok('arrow keys move a handle by one word', true);
+  await sleep(500);
+  const [bx, by] = await middle(`${O}.querySelector('.handle.b')`);
+  const [ax] = await middle(`${O}.querySelector('.handle.a')`);
+  await page.mouse([[bx, by], [(ax + bx) / 2 + 10, by], [ax + (bx - ax) * 0.55, by]]);
+  await until('shortened', () => page.run(`!${O}.querySelector('.times').textContent.endsWith('0:08.5')`));
+  ok('a handle can be dragged, and playback goes on inside the new part', await video('return !v.paused'));
+  console.log('part now:', await page.run(`${O}.querySelector('.times').textContent + ' | ' + ${O}.querySelector('.loop .btn').textContent`));
+  await sleep(500);
+  await page.shot('loop.png');
+  await page.run(`${O}.querySelector('.loop .btn').click()`);
+  await until('part saved', () => page.run(`${O}.querySelector('.loop .btn').disabled`));
+  ok('the part being repeated can be saved', true);
+  await page.run(`${O}.querySelector('.loop .ib').click()`);
+  ok('stopping puts the speed back and clears the marks', await video('return v.playbackRate === 1') && await page.run(`${O}.querySelector('.loop').hidden && !document.querySelector('.wt-loop')`));
+
+  await video('v.pause(); v.currentTime = 9.3;');
+  await until('line 3', () => page.run(`${O}.querySelector('.en').textContent.includes('queue')`));
+  await sleep(400);
+  const from = await middle(word('queue'));
+  const to = await middle(word('before'));
+  await page.mouse([from, [(from[0] + to[0]) / 2, from[1]], to]);
+  await until('phrase loop', () => page.run(`!${O}.querySelector('.loop').hidden`));
+  ok('dragging across words repeats that phrase and opens no card', await page.run(`${O}.querySelector('.card').hidden && ${O}.querySelectorAll('.tok.sel').length === 3`));
+  await sleep(400);
+  await page.shot('phrase.png');
+  await page.run(`${O}.querySelector('.loop .btn').click()`);
+  await until('phrase saved', () => page.run(`${O}.querySelector('.loop .btn').disabled`));
+  await page.key('Escape', 'Escape');
+  ok('Escape stops the repeat', await page.run(`${O}.querySelector('.loop').hidden`));
+  await video('v.pause();');
+  await page.key('KeyB', 'b');
+  await until('sentence saved', () => page.run(`${O}.querySelector('.tools .ib:nth-child(2)').classList.contains('on')`));
+  ok('B saves the whole sentence', true);
+  await page.run(`{ const style = ${O}.querySelector('.tools').style; style.opacity = 1; style.transform = 'none'; }`);
+  await sleep(700);
+  await page.shot('tools.png');
+
+  await app.front();
+  await app.run(`location.hash = '#words'`);
+  await until('chunks listed', () => app.run(`document.querySelectorAll('.wordlist .piece').length === 3`));
+  ok('the three chunks are in My words', true);
+  console.log('chunks:', await app.run(`[...document.querySelectorAll('.wordlist .piece')].map((e) => e.textContent).join(' / ')`));
+  await app.shot('chunks.png');
+  // As if their first card was learned long ago, so the rebuild card comes up.
+  await app.run(`(async () => { const { words } = await chrome.storage.local.get('words'); const only = words.filter((w) => w.chunk);
+    for (const w of only) Object.assign(w.cards.meaning, { state: 2, due: Date.now() + 90 * 86400000, stability: 90, difficulty: 5 });
+    await chrome.storage.local.set({ words: only }); location.hash = '#home'; })()`);
+  await sleep(500);
+  await app.run(`location.hash = '#review'`);
+  await until('rebuild card', () => app.run(`document.querySelector('.flashcard .sentence')?.textContent.includes('_')`));
+  ok('a chunk is rebuilt from its first letters', true);
+  await app.shot('chunk-front.png');
+  await app.run(`document.querySelector('.flashcard .btn.primary').click()`);
+  await until('chunk back', () => app.run(`document.querySelectorAll('.rate').length === 4 && !document.querySelector('.flashcard .sentence').textContent.includes('_')`));
+  await app.shot('chunk-back.png');
+  // themes
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { theme: 'sage', appearance: 'auto' } })`);
+  await page.front();
+  await video('v.pause(); v.playbackRate = 1; v.currentTime = 9.3;');
+  await until('column for themes', () => page.run(`!!${P}?.querySelector('.panel')`));
+  const hue = () => page.run(`[getComputedStyle(${P}.querySelector('.panel')).getPropertyValue('--accent'), getComputedStyle(${B}.querySelector('.wt')).color]`);
+  const sage = await hue();
+  await page.run(`if (${O}.querySelector('.menu').hidden) ${B}.querySelector('.wt').click()`);
+  await until('swatches', () => page.run(`${O}.querySelectorAll('.menu .swatches button').length === 5`));
+  await page.run(`${O}.querySelector('.menu .swatches [data-theme="ocean"]').click()`);
+  await until('ocean', async () => (await hue())[0].includes('245'));
+  const ocean = await hue();
+  console.log('accent and button colour:', JSON.stringify(sage), '->', JSON.stringify(ocean));
+  ok('a swatch in the menu recolours the column and the button', sage[0] !== ocean[0] && sage[1] !== ocean[1]);
+  ok('the chosen swatch is marked', await page.run(`${O}.querySelector('.menu .swatches [data-theme="ocean"]').getAttribute('aria-pressed') === 'true'`));
+  await sleep(300);
+  await page.shot('t-ocean-menu.png');
+  await page.run(`${B}.querySelector('.wt').click()`);
+  for (const [name, mark] of [['lavender', '300'], ['rose', ' 5)'], ['sand', ' 70)']]) {
+    await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { theme: '${name}' } })`);
+    await page.front();
+    await until(name, async () => (await hue())[0].includes(mark));
+    await page.run(`${word('sunrise')}.click()`);
+    await sleep(500);
+    await page.shot('t-' + name + '.png');
+    await page.key('Escape', 'Escape');
+  }
+  ok('every theme reaches the video page', true);
+  // pointing at words, including the one being spoken
+  await video('v.currentTime = 9.3;');
+  await sleep(300);
+  for (const w of ['queue', 'sunrise', 'customers']) {
+    const [x, y] = await page.run(`(() => { const r = ${word(w)}.getBoundingClientRect(); return [r.left + r.width / 2, r.bottom - 8]; })()`);
+    await page.run(`0`);
+    await page.hover([x, y]);
+    await sleep(300);
+    const style = await page.run(`(() => { const s = getComputedStyle(${word(w)}); return [s.backgroundColor, s.color, s.textShadow]; })()`);
+    ok('hovering "' + w + '" gives dark letters on white, no shadow', style[0] === 'rgb(255, 255, 255)' && style[1] === 'rgb(17, 17, 17)' && style[2] === 'none');
+    await page.shot('t-hover-' + w + '.png');
+  }
+  await page.hover([1200, 700]);
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { appearance: 'dark' } })`);
+  await page.front();
+  await until('dark column', () => page.run(`document.querySelector('#wordtrail-panel').classList.contains('dark')`));
+  ok('Dark darkens the column even on a light YouTube', true);
+  await sleep(400);
+  await page.shot('t-dark-column.png');
+  await app.front();
+  await app.scheme('light');
+  await app.run(`location.hash = '#settings'`);
+  await until('theme panel', () => app.run(`document.querySelectorAll('.panel .swatches button').length === 5 && document.documentElement.classList.contains('dark')`));
+  await app.run(`document.querySelector('.panel .swatches [data-theme="lavender"]').click()`);
+  await until('lavender page', () => app.run(`getComputedStyle(document.documentElement).getPropertyValue('--accent').includes('300') && document.querySelector('.swatches [data-theme="lavender"]').getAttribute('aria-pressed') === 'true'`));
+  ok('the settings page picks the theme too', true);
+  await sleep(300);
+  await app.shot('t-settings-dark.png');
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { appearance: 'light', theme: 'sage' } })`);
+  await until('light page', () => app.run(`!document.documentElement.classList.contains('dark') && getComputedStyle(document.documentElement).getPropertyValue('--accent').includes('170')`));
+  ok('Light and the theme apply to open pages at once', true);
+  await sleep(500);
+  await app.shot('t-settings-light.png');
+  await app.run(`location.hash = '#home'`);
+  await until('home tiles', () => app.run(`document.querySelectorAll('.tile').length === 8`));
+  await sleep(300);
+  await app.shot('t-home.png');
+  const pop = await open(base + 'popup.html');
+  await until('popup swatches', () => pop.run(`document.querySelectorAll('.swatches button').length === 5`));
+  await pop.shot('t-popup.png');
+  ok('the popup has the picker', true);
+  ok('the popup has no dropdowns, only segmented buttons', await pop.run(`!document.querySelector('select') && document.querySelectorAll('.seg').length >= 3`));
+  await pop.run(`[...document.querySelectorAll('.seg button')][1].click()`);
+  await until('study picked', () => pop.run(`[...document.querySelectorAll('.seg button')][1].getAttribute('aria-pressed') === 'true'`));
+  ok('a segment changes the setting', true);
+  await pop.shot('t-popup.png');
+  await pop.run(`[...document.querySelectorAll('.seg button')][0].click()`);
+  await app.front();
+  await app.run(`location.hash = '#settings'`);
+  await until('settings selects', () => app.run(`!!document.querySelector('select')`));
+  ok('settings dropdowns are drawn by the page', await app.run(`CSS.supports('appearance', 'base-select') && getComputedStyle(document.querySelector('select')).appearance === 'base-select'`));
+  await app.run(`document.querySelector('.panel:nth-child(3) select').showPicker()`);
+  await sleep(400);
+  await app.shot('t-menu.png');
+  // ---- history, habit and the day card ----
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { theme: 'sage', appearance: 'light', help: 'ar', goal: 10 } })`);
+  const record = await until('history recorded', () => app.run(`chrome.storage.local.get('watch').then((d) => d.watch?.['${TODAY}']?.abc || null)`));
+  console.log('recorded today:', JSON.stringify(record));
+  ok('the video watched is recorded under today, with its name, channel and time', record.seconds >= 10 && record.title.startsWith('How a small bakery') && record.channel === 'Slow English');
+  await app.run(`(async () => {
+    const { days, watch } = await chrome.storage.local.get(['days', 'watch']);
+    const names = ['Ten habits of people who speak clearly', 'A slow walk through Lisbon', 'Why we forget new words', 'Cooking rice the simple way', 'Small talk at work'];
+    for (let back = 1; back <= 150; back++) {
+      if (back % 9 === 4 || (back > 40 && back % 3 !== 0)) continue;
+      const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - back);
+      const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const seconds = 240 + ((back * 137) % 1100);
+      days[key] = { watched: seconds, reviewed: back % 4 ? back % 17 : 0, saved: back % 5 === 0 ? 2 : 0 };
+      if (back < 12) watch[key] = { ['v' + back]: { seconds, title: names[back % 5], channel: 'Easy English', first: 1, last: back, at: 30 } };
+    }
+    watch['${TODAY}'].xyz = { seconds: 420, title: 'Morning routine of a baker in a mountain village', channel: 'Easy English', first: 1, last: 1, at: 0 };
+    days['${TODAY}'].watched += 420;
+    await chrome.storage.local.set({ days, watch });
+  })()`);
+  await app.front();
+  await app.scheme('light');
+  await cdp('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: join(shots, 'downloads') });
+  await app.run(`location.hash = '#history'`);
+  await until('history page', () => app.run(`!!document.querySelector('.habit') && document.querySelectorAll('.year button').length > 360 && document.querySelectorAll('.week .chip').length === 7 && document.querySelectorAll('.videos li').length === 2`));
+  ok('the history page shows the habit, the year, the week and today’s videos', true);
+  await until('pictures', () => app.run(`[...document.querySelectorAll('.thumb img')].every((i) => i.complete && i.naturalWidth === 640 && i.src.includes('hq720'))`));
+  ok('thumbnails fall back from the biggest size to the next sharp one', true);
+  await sleep(1300);
+  await app.shot('h-history.png');
+  await app.run(`window.scrollTo(0, 520)`); await sleep(500); await app.shot('h-year.png');
+  await app.run(`window.scrollTo(0, document.body.scrollHeight)`); await sleep(500); await app.shot('h-day.png');
+  await app.run(`window.scrollTo(0, 0)`);
+  const strength = () => app.run(`document.querySelector('.strength .big strong').textContent`);
+  const at10 = await strength();
+  await app.run(`document.querySelector('.goal [data-goal="30"]').click()`);
+  await until('goal', () => app.run(`document.querySelector('.goal [data-goal="30"]').getAttribute('aria-pressed') === 'true'`));
+  await sleep(800);
+  const at30 = await strength();
+  console.log('habit strength at a 10 and 30 minute goal:', at10, at30);
+  ok('a bigger goal gives a lower strength for the same watching', Number(at30) < Number(at10));
+  await app.run(`document.querySelector('.goal [data-goal="10"]').click()`);
+  await sleep(400);
+  await app.run(`document.querySelector('.year [data-day="${EARLIER}"]').click()`);
+  await until('other day', () => app.run(`location.hash === '#history/${EARLIER}' && document.querySelectorAll('.videos li').length === 1 && document.querySelector('.week .chip.on').dataset.day === '${EARLIER}'`));
+  ok('a day in the year opens its own history', true);
+  await app.run(`document.querySelector('.year [data-day="${TODAY}"]').click()`);
+  await until('today again', () => app.run(`document.querySelectorAll('.videos li').length === 2`));
+  const dayTotal = () => app.run(`chrome.storage.local.get('days').then((d) => d.days['${TODAY}'].watched)`);
+  const before = await dayTotal();
+  await app.run(`document.querySelectorAll('.videos li')[1].querySelector('.forget').click()`);
+  ok('removing asks a second time', await app.run(`document.querySelectorAll('.videos li').length === 2 && !!document.querySelector('.forget.armed')`));
+  await app.run(`document.querySelector('.forget.armed').click()`);
+  await until('forgotten', () => app.run(`document.querySelectorAll('.videos li').length === 1`));
+  ok('and takes the video and its time out of the day', (await dayTotal()) < before);
+
+  await app.run(`document.querySelector('.day .make').click()`);
+  const ready = (start) => until('card ' + start, () => app.run(`document.querySelector('.share canvas')?.dataset.ready?.startsWith('${start}') || false`));
+  await ready('post-sage-false');
+  const save = async (name) => writeFileSync(join(shots, name), Buffer.from((await app.run(`document.querySelector('.share canvas').toDataURL('image/png')`)).split(',')[1], 'base64'));
+  const size = () => app.run(`[document.querySelector('.share canvas').width, document.querySelector('.share canvas').height].join('x')`);
+  ok('the card is previewed at post size before anything leaves', (await size()) === '1080x1350');
+  await sleep(500);
+  await save('c-post.png');
+  await app.shot('h-share.png');
+  const pick = (value) => app.run(`document.querySelector('.share [data-value="${value}"]').click()`);
+  await pick('story'); await ready('story'); await save('c-story.png');
+  ok('story size', (await size()) === '1080x1920');
+  await pick('square'); await ready('square'); await save('c-square.png');
+  ok('square size', (await size()) === '1080x1080');
+  await pick('post'); await pick('true'); await app.run(`document.querySelector('.share .swatches [data-theme="lavender"]').click()`);
+  await ready('post-lavender-true'); await save('c-dark.png');
+  ok('the card has its own light, dark and theme', true);
+  await app.run(`document.querySelector('.share .save').click()`);
+  await until('downloaded', () => existsSync(join(shots, 'downloads', `wordtrail-${TODAY}.png`)));
+  ok('Save image downloads the picture', true);
+  await app.key('Escape', 'Escape');
+  ok('Escape closes the card', await until('closed', () => app.run(`!document.querySelector('.share-back')`)));
+
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'en', appearance: 'dark' } })`);
+  await until('english history', () => app.run(`document.documentElement.lang === 'en' && document.querySelector('.habit h2')?.textContent === 'Your habit'`));
+  await sleep(1200);
+  await app.shot('h-history-en.png');
+  const again = await open(base + 'app.html#history/today/card');
+  await until('card from the popup address', () => again.run(`!!document.querySelector('.share canvas')?.dataset.ready`));
+  ok('the popup’s address opens today’s card directly', true);
+  writeFileSync(join(shots, 'c-english.png'), Buffer.from((await again.run(`document.querySelector('.share canvas').toDataURL('image/png')`)).split(',')[1], 'base64'));
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'ar', appearance: 'auto' } })`);
+  await app.run(`location.hash = '#home'`);
+  await until('home again', () => app.run(`document.documentElement.lang === 'ar' && !!document.querySelector('.hero a[href="#history/today/card"]') && document.querySelectorAll('.year button').length > 360`));
+  await sleep(1500);
+  await app.run(`window.scrollTo(0, document.body.scrollHeight)`); await sleep(500); await app.shot('h-home.png');
+  await app.run(`document.querySelector('.year [data-day="${EARLIER}"]').click()`);
+  await until('from home to a day', () => app.run(`location.hash === '#history/${EARLIER}' && document.querySelectorAll('.videos li').length === 1`));
+  ok('a day in the home page’s year opens its history', true);
+  console.log('script errors and warnings:', errors.length ? errors : 'none');
+} catch (e) {
+  console.log('FAILED:', e.message);
+  console.log('errors:', errors);
+  console.log('caption requests:', requests);
+  process.exitCode = 1;
+} finally {
+  if (socket?.readyState === 1) await cdp('Browser.close').catch(() => {});
+  await sleep(1000);
+  browser.kill(); server.close(); socket?.close();
+}

@@ -1,0 +1,693 @@
+// Everything on the video: the sentence that lights up as it is spoken, help above the hard words,
+// the word card, the button in YouTube's control bar and its menu.
+(() => {
+  const WT = globalThis.WT;
+  const { el, icon, iconButton, send, app, subs, t } = WT;
+  const { state } = app;
+  const { host, root } = WT.shadow('wordtrail-overlay', 'overlay');
+  host.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:63';
+  host.classList.add('dark'); // over a video, whatever YouTube's theme
+  const control = WT.shadow('wordtrail-button', 'button');
+
+  const english = el('p', { className: 'en', dir: 'ltr' });
+  const translated = el('p', { className: 'tr', dir: 'auto' });
+  const after = el('div', { className: 'after' }); // study and challenge buttons
+  const lineSave = iconButton('bookmark', '', () => saveLine());
+  const lineLoop = iconButton('loop', '', () => app.repeatLine());
+  const tools = el('div', { className: 'tools' }, lineLoop, lineSave);
+  const subtitles = el('div', { className: 'subs' }, tools, english, translated);
+  const dock = el('div', { className: 'dock' }, subtitles, after);
+  const status = el('div', { className: 'status', role: 'status' });
+  const card = el('div', { className: 'card', role: 'dialog' });
+  const menu = el('div', { className: 'menu', role: 'dialog', 'aria-label': 'WordTrail' });
+  const finale = el('div', { className: 'finale', role: 'dialog' });
+  const taping = el('div', { className: 'taping', role: 'status' }, el('i'), el('span'));
+  const stage = el('div', { className: 'stage' }, status, taping, dock, card, menu, finale);
+  root.append(stage);
+  card.hidden = dock.hidden = status.hidden = menu.hidden = finale.hidden = taping.hidden = true;
+
+  const count = el('b', { hidden: true });
+  const toggle = el('button', { type: 'button', className: 'wt', title: 'WordTrail', 'aria-label': 'WordTrail', 'aria-haspopup': 'dialog', onclick: () => setMenu(menu.hidden) }, icon('trail'), count);
+  control.root.append(toggle);
+
+  let glosses = {}; // hard words of this video: { word: { ar, en } }
+  let glossFor = '';
+  let hintError = '';
+  const local = new Map(); // words translated on this computer
+  let translator = null;
+  let dictionary = ''; // 'available' | 'downloadable' | 'unavailable'
+  let dictionaryFor = '';
+  let hoverPaused = false;
+  let resumeAfterCard = false;
+  let open = null; // the word on the card: { word, id, line, data }
+  let statusSince = 0;
+  let session = []; // words saved while watching this video
+  const solved = new Set(); // challenge sentences already answered
+  let studyShown = -1;
+  let dotsKey = '';
+
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const move = (node, frames, duration = 280) => (reduced() || !node.animate ? null : node.animate(frames, { duration, easing: 'cubic-bezier(.16,1,.3,1)' }));
+  const openSettings = () => send({ type: 'openApp', page: 'settings' }).catch(() => {});
+  const button = (text, onclick, kind = '') => el('button', { type: 'button', className: `btn ${kind}`, textContent: text, onclick });
+  const lineAt = () => state.lines[state.index];
+
+  // ---- which words get help ----
+
+  // At most two a sentence, so the screen stays clean. Names (capitals mid-sentence) are left alone.
+  function hardWords(line) {
+    const found = [];
+    line.text.split(' ').forEach((token, i) => {
+      for (const word of token.match(new RegExp(subs.WORD, 'gu')) || []) {
+        const id = subs.normalize(word);
+        const mark = state.marks[id];
+        const name = i > 0 && /^\p{Lu}/u.test(word) && !/[.!?]$/.test(line.text.split(' ')[i - 1]);
+        if (mark === 'known' || name || word.length < 4 || (!mark && subs.isCommon(id))) continue;
+        if (Object.keys(glosses).length && !glosses[id] && mark !== 'learning') continue;
+        found.push({ id, weight: (mark === 'learning' ? 100 : 0) + id.length });
+      }
+    });
+    return new Set(found.sort((a, b) => b.weight - a.weight).slice(0, 2).map((f) => f.id));
+  }
+
+  const glossOf = (id) => (state.prefs.help === 'en' ? glosses[id]?.en : glosses[id]?.ar || local.get(id)) || '';
+
+  async function translateOnDevice(id, node) {
+    if (!translator || state.prefs.help === 'en' || glossOf(id)) return;
+    try {
+      local.set(id, await translator.translate(id));
+      if (node.isConnected) node.dataset.gloss = local.get(id);
+    } catch {
+      // the word simply stays without a hint
+    }
+  }
+
+  // Chrome can translate on this computer for free; it needs one click to download the language.
+  async function prepareDictionary(download = false) {
+    const Translator = globalThis.Translator;
+    const target = state.prefs.native;
+    if (!Translator) { dictionary = 'unavailable'; return; }
+    const pair = { sourceLanguage: 'en', targetLanguage: target };
+    try {
+      dictionary = await Translator.availability(pair);
+      if (dictionary === 'available' || download) {
+        translator = await Translator.create(pair);
+        dictionary = 'available';
+        local.clear();
+      }
+    } catch {
+      dictionary = 'unavailable';
+    }
+    if (download) { renderMenu(); renderLine(); }
+  }
+
+  async function loadGlosses() {
+    const video = state.videoId;
+    glossFor = video;
+    const words = subs.study(state.lines, state.marks).words.slice(0, 80).map((w) => w.word);
+    if (!words.length) return;
+    try {
+      const data = await send({ type: 'glosses', video, words, transcript: state.lines.map((l) => l.text).join(' ') });
+      if (video !== state.videoId) return;
+      glosses = data;
+      hintError = '';
+      dotsKey = '';
+      renderLine();
+    } catch (e) {
+      hintError = e.message;
+    }
+    if (!menu.hidden) renderMenu();
+  }
+
+  // ---- the sentence ----
+
+  function renderLine() {
+    const p = state.prefs;
+    const line = lineAt();
+    const active = Boolean(p?.enabled && state.videoId);
+    document.documentElement.classList.toggle('wt-hide-captions', active && state.lines.length > 0);
+    dock.hidden = !active || (!line && !state.range) || state.hideText || state.sheet;
+    subtitles.hidden = !line;
+    after.replaceChildren();
+    state.blank = -1;
+    studyShown = -1;
+    if (dock.hidden || !line) return;
+    for (const [node, label] of [[lineLoop, 'repeatLine'], [lineSave, 'saveLine']]) { node.title = t(label); node.setAttribute('aria-label', t(label)); }
+    lineSave.classList.toggle('on', state.saved.has(line.text.toLowerCase()));
+
+    english.replaceChildren(...line.text.split(' ').flatMap((token) =>
+      [el('span', { className: 'tok' }, WT.words(token, state.marks, (word, node) => openCard(word, line, node))), ' ']));
+    const hard = hardWords(line);
+    for (const node of english.querySelectorAll('.w')) {
+      const id = node.dataset.word;
+      const learning = node.dataset.mark === 'learning';
+      if (learning || hard.has(id)) node.replaceChildren(el('u', { textContent: node.textContent })); // underline the word, not its hint
+      if (!hard.has(id)) continue;
+      node.classList.add('hard');
+      if (glossOf(id)) node.dataset.gloss = glossOf(id);
+      else translateOnDevice(id, node);
+    }
+
+    const showTranslation = p.help !== 'en' && p.translation !== 'off' && Boolean(line.translation);
+    translated.textContent = line.translation;
+    translated.hidden = !showTranslation;
+    translated.classList.toggle('peek', p.translation === 'hover');
+    if (p.mode === 'play' && !state.range) challenge(line, hard);
+    // Show which words are being repeated.
+    if (state.range) english.querySelectorAll('.tok').forEach((token, i) => {
+      const at = line.times?.[i] ?? line.start;
+      token.classList.toggle('sel', at >= state.range.a - 0.1 && at < state.range.b - 0.1);
+    });
+    light();
+  }
+
+  // Words light up as they are said.
+  function light() {
+    const line = lineAt();
+    const time = app.video()?.currentTime;
+    if (!line || dock.hidden) return;
+    const tokens = english.querySelectorAll('.tok');
+    let current = -1;
+    if (line.times) line.times.forEach((at, i) => { if (time >= at - 0.05) current = i; });
+    tokens.forEach((token, i) => {
+      token.classList.toggle('later', Boolean(line.times) && i > current);
+      token.classList.toggle('now', i === current && app.playing());
+    });
+  }
+
+  // Challenge mode: one hard word is missing; pick it by ear.
+  function challenge(line, hard) {
+    const id = [...hard][0];
+    const node = [...english.querySelectorAll('.w')].find((w) => w.dataset.word === id);
+    if (!node || solved.has(state.index)) return;
+    const others = [...new Set(state.lines.flatMap((l) => subs.wordsIn(l.text)))]
+      .filter((w) => w !== id && w.length > 3 && !subs.isCommon(w));
+    if (others.length < 2) return;
+    const word = node.textContent;
+    const index = state.index;
+    state.blank = index;
+    node.textContent = '_'.repeat(Math.min(9, word.length));
+    node.classList.add('gap');
+    delete node.dataset.gloss;
+    translated.hidden = true;
+    const options = [id, ...others.sort(() => Math.random() - 0.5).slice(0, 2)].sort(() => Math.random() - 0.5);
+    after.replaceChildren(...options.map((option) => el('button', {
+      type: 'button', className: 'pick', textContent: option, dir: 'ltr',
+      onclick: (event) => {
+        if (option !== id) {
+          event.target.disabled = true;
+          move(event.target, [{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], 220);
+          return;
+        }
+        solved.add(index);
+        state.blank = -1;
+        node.textContent = word;
+        node.classList.remove('gap');
+        node.classList.add('won');
+        after.replaceChildren();
+        if (!app.playing()) app.video()?.play()?.catch(() => {});
+      }
+    })));
+  }
+
+  // Study mode: when the sentence ends and the video holds, offer the next moves.
+  function studyBar() {
+    const video = app.video();
+    if (state.prefs.mode !== 'study' || state.range || app.clipping() || dock.hidden || !video?.paused || !card.hidden || studyShown === state.index) return;
+    const line = lineAt();
+    if (!line || video.currentTime < line.end - 0.6) return;
+    studyShown = state.index;
+    after.replaceChildren(
+      button(t('replayLine'), () => app.playLine(state.index, { stop: true }), 'glass'),
+      state.prefs.help !== 'en' && line.translation ? button(t('showTr'), () => { translated.hidden = false; translated.classList.remove('peek'); }, 'glass') : '',
+      button(t('continue'), () => video.play()?.catch(() => {}), 'glass strong'));
+    move(after, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }]);
+  }
+
+  function renderStatus() {
+    const active = Boolean(state.prefs?.enabled && state.videoId);
+    const key = { waiting: 'waiting', none: 'noCaptions', screen: 'screenMode' }[state.status];
+    status.hidden = !active || !key || (state.status !== 'none' && state.lines.length > 0 && performance.now() - statusSince > 6000);
+    status.textContent = key ? t(key) : '';
+  }
+
+  english.addEventListener('pointerover', (event) => {
+    if (!event.target.closest('.w') || !state.prefs.hoverPause || !app.playing() || app.clipping()) return;
+    app.video().pause();
+    hoverPaused = true;
+  });
+  subtitles.addEventListener('pointerleave', () => {
+    if (hoverPaused && card.hidden) app.video()?.play()?.catch(() => {});
+    hoverPaused = false;
+  });
+
+  // ---- repeating and saving a phrase ----
+
+  let dragFrom = -1; // the word where a drag began
+  let dragTo = -1;
+  const tokenAt = (node) => [...english.querySelectorAll('.tok')].indexOf(node.closest?.('.tok'));
+  const paintDrag = () => english.querySelectorAll('.tok').forEach((token, i) => token.classList.toggle('sel', i >= Math.min(dragFrom, dragTo) && i <= Math.max(dragFrom, dragTo)));
+
+  english.addEventListener('pointerdown', (event) => {
+    dragFrom = dragTo = event.button ? -1 : tokenAt(event.target);
+  });
+  english.addEventListener('pointerover', (event) => {
+    const at = tokenAt(event.target);
+    if (dragFrom < 0 || at < 0 || !(event.buttons & 1) || at === dragTo) return;
+    dragTo = at;
+    app.video()?.pause();
+    paintDrag();
+  });
+  document.addEventListener('pointerup', () => {
+    const line = lineAt();
+    const [i, j] = [Math.min(dragFrom, dragTo), Math.max(dragFrom, dragTo)];
+    dragFrom = dragTo = -1;
+    if (!line || i < 0 || i === j) return;
+    const words = line.text.split(' ');
+    let text = words.slice(i, j + 1).join(' ');
+    if (i > 0 || j < words.length - 1) text = text.replace(/[,;:.!?]+$/, '');
+    hoverPaused = false;
+    app.loop(subs.span(line, i).start, subs.span(line, j).end);
+    if (state.range) state.range.picked = { text, line };
+    app.emit('loop');
+  }, true);
+
+  const shorten = (text) => (text.length > 28 ? `${text.slice(0, 26)}…` : text);
+
+  // Records the sentence (or the part itself) and keeps it with the card, so review sounds like the video.
+  async function keepSound(id, range, part) {
+    if (state.source !== 'track') return;
+    const start = Math.max(0, range.a - 0.1);
+    const audio = await app.capture(start, range.b + 0.15);
+    if (!audio) return;
+    const piece = part || { start: range.a, end: range.b };
+    await app.change({ type: 'saveAudio', word: id, audio, from: Math.max(0, piece.start - start), to: piece.end - start }).catch((e) => console.warn(e));
+  }
+
+  // A chunk: a sentence or a phrase kept whole, reviewed with its own cards.
+  async function saveChunk(text, line, from, range, part) {
+    if (state.saved.has(text.toLowerCase())) return;
+    const at = (from || subtitles).getBoundingClientRect();
+    let meaning = '';
+    // The sentence already has its translation; a phrase gets one from the dictionary on this computer.
+    if (text !== line.text && translator && state.prefs.help !== 'en') {
+      try { meaning = await translator.translate(text); } catch { /* saved without it */ }
+    }
+    const url = `https://www.youtube.com/watch?v=${state.videoId}&t=${Math.floor(line.start)}s`;
+    try {
+      await app.change({ type: 'saveWord', chunk: true, word: text, sentence: line.text, translation: line.translation, card: meaning ? { meaning } : null, url, time: Math.floor(line.start) });
+      session.push({ id: text, start: line.start });
+      fly(shorten(text), at);
+      keepSound(text, range || { a: line.start, b: line.end }, part);
+    } catch (e) {
+      status.textContent = e.message;
+      status.hidden = false;
+    }
+  }
+
+  function saveLine() {
+    const line = lineAt();
+    if (line && !dock.hidden) saveChunk(line.text, line, english);
+  }
+
+  // ---- word card ----
+
+  function openCard(word, line, from) {
+    if (!line || from?.classList.contains('gap')) return;
+    if (app.capturing()) { // let the recording finish under the card
+      const was = app.holdAfterCapture();
+      if (card.hidden) resumeAfterCard = was;
+    } else {
+      app.stopClip();
+      if (card.hidden) {
+        resumeAfterCard = app.playing() || hoverPaused;
+        app.video()?.pause();
+      }
+    }
+    setMenu(false);
+    const id = subs.normalize(word);
+    const here = from && english.contains(from) ? tokenAt(from) : -1;
+    const index = here >= 0 ? here : line.text.split(' ').findIndex((token) => subs.wordsIn(token).includes(id));
+    open = { word, id, line, index, data: null, arabic: false };
+    card.hidden = false;
+    renderCard();
+    place(from);
+    if (state.ai && state.saved.has(open.id)) explain();
+  }
+
+  // The card sits above the word, and only covers the sentence when it needs the room.
+  let anchor = 64;
+  function fit() {
+    if (card.hidden) return;
+    const height = stage.clientHeight;
+    card.style.maxHeight = 'none';
+    const bottom = Math.max(12, Math.min(anchor, height - card.offsetHeight - 12));
+    card.style.bottom = `${bottom}px`;
+    card.style.maxHeight = `${height - bottom - 12}px`;
+  }
+
+  // It grows out of the word that was clicked.
+  function place(from) {
+    const box = stage.getBoundingClientRect();
+    const at = from?.isConnected ? from.getBoundingClientRect() : null;
+    const width = Math.min(380, box.width - 24);
+    const center = at ? at.left + at.width / 2 - box.left : box.width / 2;
+    const left = Math.max(12, Math.min(box.width - width - 12, center - width / 2));
+    anchor = at ? Math.max(12, box.bottom - at.top + 8) : 64;
+    card.style.width = `${width}px`;
+    card.style.left = `${left}px`;
+    card.style.transformOrigin = `${center - left}px 100%`;
+    fit();
+    move(card, [{ opacity: 0, transform: 'translateY(14px) scale(.8)' }, { opacity: 1, transform: 'none' }]);
+  }
+
+  function closeCard() {
+    if (card.hidden) return;
+    card.hidden = true;
+    open = null;
+    if (app.capturing()) { if (resumeAfterCard) app.resumeAfterCapture(); }
+    else {
+      app.stopClip();
+      if (resumeAfterCard) app.video()?.play()?.catch(() => {});
+    }
+    resumeAfterCard = false;
+  }
+
+  const sentenceWithMark = (text, id) => text.split(subs.WORD).map((part) => (subs.normalize(part) === id ? el('mark', { textContent: part }) : part));
+
+  const meaningBox = el('div', { className: 'meaning' });
+  const extraBox = el('div', { className: 'extra', dir: 'auto' });
+  const actions = el('div', { className: 'actions' });
+
+  // The word as the speaker said it. The computer voice is only for when the video has no timing for it.
+  function hear(rate) {
+    const { line, index, word } = open;
+    if (state.source === 'track' && line.times && index >= 0) {
+      const { start, end } = subs.span(line, index);
+      if (app.playClip(start, end, rate)) return;
+    }
+    WT.speak(word, rate ? 0.6 : 0.95);
+  }
+
+  function renderCard() {
+    const { word, line } = open;
+    card.dir = WT.dir();
+    card.replaceChildren(
+      el('header', {},
+        el('strong', { textContent: word, dir: 'ltr' }),
+        iconButton('sound', t('hearInVideo'), () => hear(), { className: 'ib hear' }),
+        el('button', { type: 'button', className: 'ib slow', title: t('hearSlow'), 'aria-label': t('hearSlow'), textContent: '0.6×', onclick: () => hear(0.6) }),
+        iconButton('loop', t('repeatLine'), () => { resumeAfterCard = false; closeCard(); app.loop(line.start, line.end); }),
+        iconButton('close', t('close'), closeCard)),
+      el('p', { className: 'sentence', dir: 'ltr' }, sentenceWithMark(line.text, open.id)),
+      meaningBox, actions, extraBox);
+    extraBox.textContent = '';
+    renderMeaning();
+    renderActions();
+  }
+
+  // Arabic is always one click away, even when learning in English only.
+  function arabicPart() {
+    const { id, line, data } = open;
+    const quick = data?.meaning || glosses[id]?.ar || local.get(id) || '';
+    if (!open.arabic) {
+      return button(t('inArabic'), async () => {
+        const asked = open;
+        asked.arabic = true;
+        if (!quick && translator) { try { local.set(id, await translator.translate(id)); } catch { /* shown as missing below */ } }
+        if (open === asked) renderMeaning();
+      }, 'quiet');
+    }
+    const lines = [quick, data?.exampleMeaning, data?.tip, line.translation].filter(Boolean);
+    return el('div', { className: 'arabic', dir: 'auto' }, lines.length
+      ? lines.map((text, i) => el('p', { className: i ? '' : 'big', dir: 'auto', textContent: text }))
+      : el('p', { className: 'muted', textContent: t('noArabic') }));
+  }
+
+  function renderMeaning() {
+    const english = state.prefs.help === 'en';
+    const data = open.data;
+    if (!data) {
+      const quick = !english && glossOf(open.id);
+      meaningBox.replaceChildren(
+        quick ? el('p', { className: 'big', dir: 'auto', textContent: quick }) : el('p', { className: 'muted', textContent: t(state.ai ? 'guess' : 'needKey') }),
+        state.ai ? button(t('show'), explain, 'primary') : button(t('addKey'), openSettings, 'primary'),
+        english ? arabicPart() : '');
+      return fit();
+    }
+    const block = (label, text, dir = 'auto') => (text ? el('div', { className: 'field' }, el('small', { textContent: label }), el('p', { dir, textContent: text })) : '');
+    const details = [english ? '' : data.pos, data.ipa && el('bdi', { dir: 'ltr', textContent: `/${data.ipa.replaceAll('/', '')}/` }), data.level]
+      .filter(Boolean).flatMap((part, i) => (i ? ['  ·  ', part] : [part]));
+    meaningBox.replaceChildren(
+      el('p', { className: 'big', dir: english ? 'ltr' : 'auto', textContent: english ? data.definition || data.meaning : data.meaning }),
+      el('p', { className: 'muted' }, details),
+      english ? arabicPart() : '',
+      english ? '' : block(t('definition'), data.definition, 'ltr'),
+      block(t('synonyms'), data.synonyms, 'ltr'),
+      block(t('example'), english ? data.example : [data.example, data.exampleMeaning].filter(Boolean).join('\n')),
+      english ? '' : block(t('tip'), data.tip));
+    fit();
+  }
+
+  async function explain() {
+    const asked = open;
+    meaningBox.replaceChildren(el('p', { className: 'muted', textContent: t('thinking') }));
+    try {
+      const data = await send({ type: 'card', word: asked.word, sentence: asked.line.text });
+      if (open !== asked) return;
+      asked.data = data;
+      renderMeaning();
+    } catch (e) {
+      if (open !== asked) return;
+      meaningBox.replaceChildren(
+        el('p', { className: 'error', dir: 'auto', textContent: e.message }),
+        e.code === 'setup' ? button(t('addKey'), openSettings, 'primary') : button(t('show'), explain, 'primary'));
+    }
+  }
+
+  async function grammar() {
+    const asked = open;
+    extraBox.textContent = t('thinking');
+    try {
+      const text = await send({ type: 'grammar', sentence: asked.line.text });
+      if (open !== asked) return;
+      extraBox.textContent = text;
+      fit();
+      card.scrollTop = card.scrollHeight;
+    } catch (e) {
+      if (open === asked) extraBox.textContent = e.message;
+    }
+  }
+
+  function renderActions() {
+    const { id, line } = open;
+    const isSaved = state.saved.has(id);
+    const isKnown = state.marks[id] === 'known';
+    const save = button(isSaved ? t('saved') : t('save'), async () => {
+      save.disabled = true;
+      const url = `https://www.youtube.com/watch?v=${state.videoId}&t=${Math.floor(line.start)}s`;
+      const from = card.querySelector('header strong').getBoundingClientRect();
+      try {
+        await app.change({ type: 'saveWord', word: id, sentence: line.text, translation: line.translation, card: open?.data || null, url, time: Math.floor(line.start) });
+        session.push({ id, start: line.start });
+        fly(id, from);
+        const index = line.text.split(' ').findIndex((token) => subs.wordsIn(token).includes(id));
+        keepSound(id, { a: line.start, b: line.end }, index >= 0 && line.times ? subs.span(line, index) : null);
+      } catch (e) {
+        extraBox.textContent = e.message;
+      }
+    }, 'primary');
+    save.disabled = isSaved;
+    const know = button(isKnown ? t('unknow') : t('know'), () => app.change({ type: 'mark', words: [id], status: isKnown ? 'learning' : 'known' })
+      .then(closeCard, (e) => { extraBox.textContent = e.message; }));
+    const kept = state.saved.has(line.text.toLowerCase());
+    const sentence = button(kept ? t('saved') : t('saveSentence'), () => saveChunk(line.text, line, card.querySelector('.sentence')));
+    sentence.disabled = kept;
+    actions.replaceChildren(save, sentence, know, state.ai ? button(t('grammar'), grammar) : '');
+  }
+
+  // A saved word flies into the WordTrail button.
+  function fly(word, from) {
+    count.textContent = session.length;
+    count.hidden = false;
+    const box = stage.getBoundingClientRect();
+    const to = toggle.getBoundingClientRect();
+    const ghost = el('span', { className: 'ghost', textContent: word, dir: 'ltr' });
+    ghost.style.left = `${from.left - box.left}px`;
+    ghost.style.top = `${from.top - box.top}px`;
+    stage.append(ghost);
+    const flight = move(ghost, [
+      { transform: 'none', opacity: 1 },
+      { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(.35)`, opacity: 0.3 }
+    ], 620);
+    const land = () => { ghost.remove(); move(toggle, [{ transform: 'scale(1.35)' }, { transform: 'none' }]); };
+    if (flight) flight.onfinish = land;
+    else land();
+  }
+
+  // ---- menu in the control bar ----
+
+  function setMenu(show) {
+    menu.hidden = !show;
+    toggle.setAttribute('aria-expanded', String(show));
+    if (!show) return;
+    closeCard();
+    renderMenu();
+    move(menu, [{ opacity: 0, transform: 'translateY(10px) scale(.96)' }, { opacity: 1, transform: 'none' }], 220);
+  }
+
+  function renderMenu() {
+    const p = state.prefs;
+    if (!p || menu.hidden) return;
+    menu.dir = WT.dir();
+    const choice = (label, name, options) => el('div', { className: 'group' },
+      el('span', { textContent: label }),
+      el('div', { className: 'seg' }, options.map(([value, text]) => el('button', {
+        type: 'button', textContent: text, 'aria-pressed': String(p[name] === value),
+        onclick: () => app.setPref(name, value)
+      }))));
+    const row = (text, onclick, key = '') => el('button', { type: 'button', className: 'row', onclick }, el('span', { textContent: text }), key ? el('kbd', { textContent: key }) : '');
+    if (!p.enabled) return menu.replaceChildren(row(t('turnOn'), () => app.setPref('enabled', true)));
+    menu.replaceChildren(
+      choice(t('modeLabel'), 'mode', [['watch', t('modeWatch')], ['study', t('modeStudy')], ['play', t('modePlay')]]),
+      choice(t('helpLabel'), 'help', [['ar', 'عربي'], ['en', 'English']]),
+      p.help === 'en' ? '' : choice(t('trMode'), 'translation', ['off', 'hover', 'always'].map((v) => [v, t(`tr_${v}`)])),
+      el('div', { className: 'group' }, el('span', { textContent: t('theme') }), WT.swatches(p.theme, (name) => app.setPref('theme', name))),
+      row(t('repeatPart'), () => { setMenu(false); if (!state.range) app.repeatLine(); }, 'R'),
+      row(t('openSheet'), () => { setMenu(false); WT.sheet.open(); }, 'E'),
+      dictionary === 'downloadable' && p.help !== 'en' ? row(t('getDictionary'), (e) => { e.currentTarget.disabled = true; prepareDictionary(true); }) : '',
+      !state.ai && p.help === 'en' ? el('p', { className: 'note', textContent: t('englishNeedsKey') }) : '',
+      hintError ? el('p', { className: 'note', dir: 'auto', textContent: hintError }) : '',
+      row(t('settings'), () => { setMenu(false); openSettings(); }),
+      row(t('turnOff'), () => app.setPref('enabled', false)));
+  }
+
+  document.addEventListener('pointerdown', (event) => {
+    const path = event.composedPath();
+    if (!path.includes(host) && !path.includes(control.host)) setMenu(false);
+  }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.code !== 'Escape') return;
+    if (!card.hidden) closeCard();
+    else if (!menu.hidden) setMenu(false);
+    else if (!finale.hidden) finale.hidden = true;
+    else if (state.range && !state.sheet) app.stopLoop();
+    else return;
+    event.stopImmediatePropagation(); // one layer at a time
+  }, true);
+  // Pressing play yourself closes whatever is in the way.
+  document.addEventListener('play', () => {
+    if (app.clipping()) return; // the card is playing its own word
+    finale.hidden = true;
+    after.querySelector('.strong') && after.replaceChildren();
+    studyShown = -1;
+    if (!card.hidden) { resumeAfterCard = false; closeCard(); }
+  }, true);
+
+  // ---- end of video ----
+
+  document.addEventListener('ended', (event) => {
+    if (!session.length || state.range || event.target !== app.video()) return;
+    finale.dir = WT.dir();
+    finale.replaceChildren(
+      el('h2', { textContent: t('savedHere', { n: session.length }) }),
+      el('p', { textContent: t('replayMoments') }),
+      el('div', { className: 'moments' }, session.map(({ id, start }) => el('button', {
+        type: 'button', dir: 'ltr', textContent: shorten(id), title: id,
+        onclick: () => { finale.hidden = true; app.playLine(subs.lineAt(state.lines, start), { stop: true }); }
+      }))),
+      button(t('startReview'), () => send({ type: 'openApp', page: 'review' }).catch(() => {}), 'primary'),
+      button(t('close'), () => { finale.hidden = true; }, 'quiet'));
+    finale.hidden = false;
+    move(finale, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], 420);
+  }, true);
+
+  // ---- the new words on the progress bar ----
+
+  function dots(player) {
+    const bar = player.querySelector('.ytp-progress-bar');
+    const length = app.video()?.duration;
+    let layer = player.querySelector('.wt-dots');
+    if (!bar || !state.prefs.enabled || !Number.isFinite(length) || !state.lines.length) { layer?.remove(); dotsKey = ''; return; }
+    const key = `${state.videoId}|${state.lines.length}|${Object.keys(glosses).length}|${Object.keys(state.marks).length}`;
+    if (key === dotsKey && layer?.parentNode === bar) return;
+    dotsKey = key;
+    layer?.remove();
+    const marked = state.lines.filter((line) => subs.wordsIn(line.text).some((w) => state.marks[w] === 'learning')); // only your own words
+    layer = el('div', { className: 'wt-dots', 'aria-hidden': 'true' }, marked.slice(0, 60).map((line) => {
+      const dot = el('i');
+      dot.style.left = `${(100 * line.start) / length}%`;
+      return dot;
+    }));
+    bar.append(layer);
+  }
+
+  // ---- keeping up ----
+
+  let scale = '';
+  function follow() {
+    const player = app.player();
+    if (!player || !state.videoId) { host.remove(); control.host.remove(); return; }
+    if (host.parentNode !== player) player.append(host);
+    const controls = player.querySelector('.ytp-right-controls');
+    const home = controls || stage;
+    if (control.host.parentNode !== home) home.prepend(control.host);
+    control.host.classList.toggle('floating', !controls);
+    const ad = player.classList.contains('ad-showing');
+    host.hidden = ad;
+    stage.classList.toggle('idle', player.classList.contains('ytp-autohide'));
+    stage.classList.toggle('shorts', location.pathname.startsWith('/shorts/'));
+    const size = { s: 0.85, m: 1, l: 1.25 }[state.prefs.size] || 1;
+    const next = (Math.min(1.7, Math.max(0.7, player.clientWidth / 900)) * size).toFixed(2);
+    if (next !== scale) { scale = next; stage.style.setProperty('--s', next); }
+    renderStatus();
+    if (ad || !state.prefs.enabled) return;
+    if (state.ai && state.prefs.autoHints && state.source === 'track' && glossFor !== state.videoId && app.playing()) loadGlosses();
+    light();
+    studyBar();
+    dots(player);
+  }
+
+  app.on((what) => {
+    if (what === 'tick') return follow();
+    if (what === 'clip') {
+      taping.hidden = !app.capturing();
+      taping.lastElementChild.textContent = t('taping');
+      return void card.classList.toggle('hearing', app.clipping());
+    }
+    if (what === 'lap') return;
+    if (!state.prefs) return;
+    if (what === 'video') {
+      card.hidden = menu.hidden = finale.hidden = count.hidden = true;
+      open = null;
+      resumeAfterCard = hoverPaused = false;
+      glosses = {};
+      glossFor = hintError = dotsKey = '';
+      session = [];
+      solved.clear();
+      statusSince = performance.now();
+    }
+    if (what === 'lines') statusSince ||= performance.now();
+    if (what === 'status') statusSince = performance.now();
+    if (what === 'prefs') {
+      // A new level or language asks for new hints.
+      const wanted = `${state.prefs.native}|${state.prefs.level}`;
+      if (dictionaryFor !== wanted) {
+        if (dictionaryFor) { glosses = {}; glossFor = ''; translator = null; local.clear(); }
+        dictionaryFor = wanted;
+        prepareDictionary().then(renderLine);
+      }
+      toggle.classList.toggle('off', !state.prefs.enabled);
+      if (!state.prefs.enabled) { closeCard(); finale.hidden = true; }
+      renderMenu();
+      if (open) renderActions();
+    }
+    renderLine();
+    renderStatus();
+  });
+
+  WT.openCard = openCard;
+  WT.saveChunk = saveChunk;
+  WT.saveLine = saveLine;
+  WT.stage = { dock, after, move, saveChunk };
+})();

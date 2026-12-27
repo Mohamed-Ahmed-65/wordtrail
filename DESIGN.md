@@ -1,0 +1,67 @@
+---
+name: WordTrail
+description: Help on the sentence itself, inside the video.
+themes:
+  # hue, hint hue (OKLCH); every colour is a tone of these two, see wordtrail/css/theme.css
+  sage: [170, 85]
+  ocean: [245, 80]
+  lavender: [300, 75]
+  rose: [5, 80]
+  sand: [70, 190]
+typography:
+  body:
+    fontFamily: "Segoe UI, Noto Sans Arabic, system-ui, sans-serif"
+    fontSize: "14px"
+    lineHeight: 1.6
+  subtitle:
+    fontSize: "23px"
+    fontWeight: 600
+    lineHeight: 1.4
+rounded:
+  card: "24px"
+  surface: "16px"
+  pill: "999px"
+---
+
+# Design System: WordTrail
+
+## Overview
+
+The video is the screen. WordTrail shows one sentence, puts help on the words that need it and gets out of the way. Extension pages are calm and plain.
+
+## Colors
+
+After Material 3, kept soft. The learner picks one of five themes and Auto, Light or Dark. `primary` means "this is being said" or "press this"; `hint` means "new to you": word hints, underlines, progress-bar dots and the saved counter. Over video it is always white text on dark glass. Never write a hex colour in a stylesheet; use the tokens.
+
+## Typography
+
+One family for Latin and Arabic. Subtitle size scales with the player width and the learner's setting.
+
+## Layout
+
+Subtitle centred above the control bar, lower when YouTube hides it. The card sits above its word and covers the sentence only when it needs the room. Transcript and practice sit in the column beside the video; with no column (full screen, Shorts) they open as a sheet over the paused video.
+
+## Elevation & Depth
+
+Shadows only on what floats over the video: card, menu, sheet.
+
+## Components
+
+Material 3 shapes: pill buttons, segmented buttons in place of short dropdowns, underline tabs, switches, tonal selection for the current page and option. Pointing at a word shows a plain white chip with dark letters. Sticky actions at the foot of the card. Line icons drawn in `ui.js`.
+
+## History, habit and the day card
+
+The history page reads top to bottom: the habit (today's ring, strength, stage, 90-day curve), the year, the week, then one day with its videos and their thumbnails. Gold marks a goal that was reached. Entrances play when the page is opened, never on a live redraw. The day card is drawn on a canvas in the chosen theme, previewed exactly as it will be shared, in post, story and square.
+
+## Do's and Don'ts
+
+- Do keep at most two hinted words in a sentence.
+- Do let the learner guess before showing a meaning.
+- Do honour reduced motion.
+- Don't show Arabic unless Arabic is the chosen language.
+- Don't add a second caption line.
+- Don't use emoji as icons.
+
+## Motion
+
+Exponential ease-out, 220 to 320 ms; the word flying to the counter is the one longer moment (620 ms).

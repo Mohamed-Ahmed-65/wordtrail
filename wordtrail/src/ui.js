@@ -1,0 +1,111 @@
+// Small building blocks shared by the on-video view, the panel and the extension pages.
+(() => {
+  const WT = (globalThis.WT ||= {});
+
+  function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (value === undefined || value === null) continue;
+      if (key.startsWith('on')) node.addEventListener(key.slice(2).toLowerCase(), value);
+      else if (key.startsWith('data-') || key.startsWith('aria-') || key === 'role') node.setAttribute(key, value);
+      else node[key] = value;
+    }
+    node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+    return node;
+  }
+
+  const ICONS = {
+    prev: 'M6 5h2v14H6zM20 5v14L9 12z', next: 'M16 5h2v14h-2zM4 5l11 7-11 7z',
+    replay: 'M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z', loop: 'M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z',
+    pause: 'M7 5h3v14H7zM14 5h3v14h-3z', translate: 'M12.9 15.1 10.4 12.6c1.7-1.9 3-4.1 3.8-6.5H17V4h-7V2H8v2H1v2h11.2a14 14 0 0 1-3.2 5.4 14 14 0 0 1-2.3-3.3h-2a16 16 0 0 0 3 4.5L.9 17.6 2.3 19l5-5 3.1 3.1zM18.5 10h-2L12 22h2l1.1-3h4.8l1.1 3h2zm-2.6 7 1.6-4.3 1.6 4.3z',
+    panel: 'M3 4h18v16H3zm2 2v12h8V6zm10 0v12h4V6z', close: 'M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z',
+    sound: 'M3 9v6h4l5 5V4L7 9zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z',
+    flame: 'M13.5 1s.7 2.6.7 4.7c0 2-1.3 3.6-3.3 3.6S7.4 7.7 7.4 5.7v-.4C5.4 7.6 4 10.8 4 14a8 8 0 0 0 16 0c0-5.4-2.6-10.2-6.5-13z',
+    cards: 'M8 4h11a2 2 0 0 1 2 2v10h-2V6H8zM3 9a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z',
+    older: 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z',
+    newer: 'M8.6 16.6 10 18l6-6-6-6-1.4 1.4L13.2 12z',
+    bookmark: 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z',
+    check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z', plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
+    trail: 'M5 19a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm7-5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm7-5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z'
+  };
+
+  function icon(name) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.classList.add('icon');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', ICONS[name]);
+    svg.append(path);
+    return svg;
+  }
+
+  const iconButton = (name, label, onclick, extra = {}) =>
+    el('button', { type: 'button', className: 'ib', title: label, 'aria-label': label, onclick, ...extra }, icon(name));
+
+  async function send(message) {
+    let reply;
+    try {
+      reply = await chrome.runtime.sendMessage(message);
+    } catch {
+      throw new Error(WT.t('reload'));
+    }
+    if (!reply?.ok) throw Object.assign(new Error(reply?.error || WT.t('error')), { code: reply?.code });
+    return reply.data;
+  }
+
+  // English text as clickable words, coloured by what the learner knows.
+  function words(text, marks, onWord) {
+    return text.split(WT.subs.WORD).map((part) => {
+      if (!/^\p{L}/u.test(part)) return part;
+      const id = WT.subs.normalize(part);
+      const mark = marks[id] || (WT.subs.isCommon(id) ? 'common' : 'new');
+      return el('span', {
+        className: 'w', textContent: part, tabIndex: 0, role: 'button', 'data-word': id, 'data-mark': mark,
+        onclick: (e) => { e.stopPropagation(); onWord(part, e.currentTarget); },
+        onkeydown: (e) => { if (e.key === 'Enter') onWord(part, e.currentTarget); }
+      });
+    });
+  }
+
+  function speak(text, rate = 0.95) {
+    speechSynthesis.cancel();
+    speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(text), { lang: 'en-US', rate }));
+  }
+
+  // A shadow root keeps our styles and YouTube's apart, and keeps typing away from YouTube's shortcuts.
+  function shadow(id, ...sheets) {
+    const host = el('div', { id });
+    const root = host.attachShadow({ mode: 'open' });
+    for (const sheet of ['theme', ...sheets]) root.append(el('link', { rel: 'stylesheet', href: chrome.runtime.getURL(`css/${sheet}.css`) }));
+    for (const type of ['keydown', 'keyup', 'keypress', 'click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'wheel', 'contextmenu']) {
+      host.addEventListener(type, (e) => e.stopPropagation());
+    }
+    return { host, root };
+  }
+
+  // Each theme: its hue and the hue for "new to you". css/theme.css turns them into every colour.
+  const THEMES = { sage: [170, 85], ocean: [245, 80], lavender: [300, 75], rose: [5, 80], sand: [70, 190] };
+
+  // Set once on the page; the shadow roots inherit it.
+  function paint(name) {
+    const [hue, hint] = THEMES[name] || THEMES.sage;
+    let style = document.getElementById('wordtrail-theme');
+    if (!style) (document.head || document.documentElement).append(style = el('style', { id: 'wordtrail-theme' }));
+    const css = `html { --wt-h: ${hue}; --wt-hint: ${hint}; }`;
+    if (style.textContent !== css) style.textContent = css;
+  }
+
+  const swatches = (chosen, pick) => el('div', { className: 'swatches', role: 'group', 'aria-label': WT.t('theme') }, Object.entries(THEMES).map(([name, [hue]]) => {
+    const label = WT.t(`th_${name}`);
+    const swatch = el('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(chosen === name), 'data-theme': name, onclick: () => pick(name) });
+    swatch.style.background = `oklch(68% .085 ${hue})`;
+    return swatch;
+  }));
+
+  // 'auto' follows whatever is around: the system, or YouTube.
+  const isDark = (appearance, auto) => appearance === 'dark' || (appearance !== 'light' && auto);
+
+  Object.assign(WT, { el, icon, iconButton, send, words, speak, shadow, paint, swatches, isDark, THEMES });
+})();

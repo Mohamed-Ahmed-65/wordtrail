@@ -1,0 +1,7 @@
+/* Our sentence replaces YouTube's while WordTrail is on. Hidden, not removed, so it can still be read. */
+.wt-hide-captions .ytp-caption-window-container { opacity: 0 !important; pointer-events: none !important; }
+/* Where the new words are, on the progress bar. */
+.wt-dots { position: absolute; inset: 0; pointer-events: none; z-index: 45; }
+.wt-dots i { position: absolute; top: -3px; width: 5px; height: 5px; margin-left: -2px; border-radius: 50%; background: oklch(84% .075 var(--wt-hint, 85)); }
+/* The part being repeated. */
+.wt-loop { position: absolute; top: -2px; bottom: -2px; z-index: 44; pointer-events: none; border-radius: 3px; background: oklch(80% .07 var(--wt-h, 170) / .75); transition: left .2s ease-out, width .2s ease-out; }

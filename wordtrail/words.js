@@ -1,0 +1,219 @@
+// Saved words and their flashcards, marks, daily activity and the AI answer cache. Everything stays in this browser.
+import { TYPES, STATE, newCard, answer } from './scheduler.js';
+
+const read = async (key, fallback) => (await chrome.storage.local.get(key))[key] ?? fallback;
+const DAY = 86400000;
+
+// Words saved by the first version had a simple box number: carry that progress into the new cards.
+export function upgrade(entry) {
+  if (entry.cards) return entry;
+  const { box = 0, due = Date.now(), card = null, ...rest } = entry;
+  const cards = Object.fromEntries(TYPES.map((type) => [type, newCard(entry.created || entry.time || Date.now())]));
+  if (box > 0) {
+    const days = [1, 3, 7, 14, 30, 60][Math.min(box, 6) - 1];
+    Object.assign(cards.meaning, { state: STATE.review, due, stability: days, difficulty: 5, scheduled_days: days, reps: box, last_review: due - days * DAY });
+  }
+  return { sentence: '', translation: '', url: '', ...rest, created: entry.created || Date.now(), card: card || (entry.note ? { meaning: entry.note } : null), cards };
+}
+
+export const words = async () => (await read('words', [])).map(upgrade);
+export const marks = () => read('marks', {});
+export const days = () => read('days', {});
+export const log = () => read('log', []);
+
+export const today = (date = new Date()) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+// One write at a time, so two quick clicks cannot overwrite each other.
+let queue = Promise.resolve();
+function inTurn(work) {
+  const next = queue.then(work);
+  queue = next.catch(() => {});
+  return next;
+}
+
+async function addToDay(field, amount) {
+  const all = await days();
+  const day = (all[today()] ||= {});
+  day[field] = (day[field] || 0) + amount;
+  await chrome.storage.local.set({ days: all });
+}
+
+async function setMarks(list, status) {
+  const all = await marks();
+  for (const word of list) {
+    const id = String(word).toLowerCase();
+    if (status) all[id] = status;
+    else delete all[id];
+  }
+  await chrome.storage.local.set({ marks: all });
+}
+
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const youtube = (url) => (/^https:\/\/www\.youtube\.com\//.test(url) ? url : '');
+
+export const count = (field, amount) => inTurn(() => addToDay(field, amount));
+
+// The history: { '2026-12-27': { videoId: { title, channel, seconds, first, last, at } } }
+export const watch = () => read('watch', {});
+const videoIdOk = (id) => typeof id === 'string' && /^[\w-]{1,20}$/.test(id);
+const short = (value, length) => (typeof value === 'string' ? value.slice(0, length) : '');
+
+export const watched = ({ seconds, video, title, channel, at }) => inTurn(async () => {
+  await addToDay('watched', seconds);
+  if (!seconds || !videoIdOk(video)) return;
+  const all = await watch();
+  const day = (all[today()] ||= {});
+  const entry = day[video] || { seconds: 0, first: Date.now() };
+  day[video] = {
+    ...entry, seconds: entry.seconds + seconds, last: Date.now(), at: Math.max(0, Math.floor(at) || 0),
+    title: short(title, 200) || entry.title || '', channel: short(channel, 100) || entry.channel || ''
+  };
+  await chrome.storage.local.set({ watch: all });
+});
+
+// Takes one video out of one day, and its time out of that day's total.
+export const forgetVideo = (date, video) => inTurn(async () => {
+  const all = await watch();
+  const entry = all[date]?.[video];
+  if (!entry) return;
+  delete all[date][video];
+  if (!Object.keys(all[date]).length) delete all[date];
+  const totals = await days();
+  if (totals[date]) totals[date].watched = Math.max(0, (totals[date].watched || 0) - entry.seconds);
+  await chrome.storage.local.set({ watch: all, days: totals });
+});
+export const mark = (list, status) => inTurn(() => setMarks(list, status));
+
+// A chunk is a whole sentence or a phrase, learned as one piece: it has its own cards and no word mark.
+export const saveWord = ({ word, sentence = '', translation = '', card = null, url = '', time = 0, chunk = false }) => inTurn(async () => {
+  url = youtube(url);
+  const list = await words();
+  const old = list.find((w) => same(w.word, word));
+  const entry = old
+    ? { ...old, sentence: sentence || old.sentence, translation: translation || old.translation, card: card || old.card, url: url || old.url, time: time || old.time }
+    : upgrade({ word, sentence, translation, card, url, time, ...(chunk ? { chunk: true } : {}), created: Date.now() });
+  await chrome.storage.local.set({ words: [entry, ...list.filter((w) => w !== old)] });
+  if (!old) {
+    if (!chunk) await setMarks([word], 'learning');
+    await addToDay('saved', 1);
+  }
+});
+
+export const setCard = (word, card) => inTurn(async () => {
+  const list = await words();
+  const entry = list.find((w) => same(w.word, word));
+  if (!entry) return;
+  entry.card = card;
+  await chrome.storage.local.set({ words: list });
+});
+
+// The video's own sound for a card, kept apart from the word list so that the list stays small.
+const soundKey = (word) => `audio:${String(word).toLowerCase()}`;
+const goodAudio = (audio) => typeof audio === 'string' && /^data:audio\/webm[;,]/.test(audio) && audio.length < 1500000;
+const seconds = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+export const sound = (word) => read(soundKey(word), null);
+
+// `from` and `to` mark the saved word or phrase inside the recorded sentence.
+export const saveAudio = (word, { audio, from, to }) => inTurn(async () => {
+  const list = await words();
+  const entry = list.find((w) => same(w.word, word));
+  if (!entry || !goodAudio(audio)) return;
+  entry.audio = true;
+  await chrome.storage.local.set({ words: list, [soundKey(word)]: { audio, from: seconds(from), to: seconds(to) } });
+});
+
+export const deleteWord = (word) => inTurn(async () => {
+  await chrome.storage.local.remove?.(soundKey(word));
+  await chrome.storage.local.set({ words: (await words()).filter((w) => !same(w.word, word)) });
+  await setMarks([word], null);
+});
+
+export const grade = ({ word, type, rating, retention }, now = Date.now()) => inTurn(async () => {
+  const list = await words();
+  const entry = list.find((w) => same(w.word, word));
+  if (!entry || !TYPES.includes(type)) return;
+  const before = entry.cards[type];
+  entry.cards[type] = answer(before, rating, retention, now);
+  const history = await log();
+  history.push({ t: now, word: entry.word, type, rating, state: before.state });
+  await chrome.storage.local.set({ words: list, log: history.slice(-20000) });
+  // A word counts as known once its meaning is remembered across three weeks.
+  const meaning = entry.cards.meaning;
+  if (!entry.chunk) await setMarks([word], meaning.state === STATE.review && meaning.scheduled_days >= 21 ? 'known' : 'learning');
+  await addToDay('reviewed', 1);
+});
+
+export async function backup() {
+  const list = await words();
+  const audio = {};
+  for (const entry of list.filter((w) => w.audio)) audio[entry.word] = await sound(entry.word);
+  return { app: 'wordtrail', version: 1, saved: new Date().toISOString(), words: list, marks: await marks(), days: await days(), log: await log(), watch: await watch(), audio };
+}
+
+const finite = (value) => typeof value === 'number' && Number.isFinite(value);
+const goodCard = (card) => card && [card.due, card.stability, card.difficulty, card.state].every(finite);
+const text = (value) => (typeof value === 'string' ? value : '');
+
+// A backup is a file anyone could have edited: keep only what has the expected shape. Nothing already saved is lost.
+export const restore = (data) => inTurn(async () => {
+  if (data?.app !== 'wordtrail' || !Array.isArray(data.words)) throw new Error('This is not a WordTrail backup.');
+  const list = await words();
+  const have = new Set(list.map((w) => w.word.toLowerCase()));
+  const added = data.words.filter((w) => text(w?.word) && !have.has(w.word.toLowerCase())).map((w) => {
+    const base = upgrade({ word: w.word, created: finite(w.created) ? w.created : Date.now() });
+    for (const type of TYPES) if (goodCard(w.cards?.[type])) base.cards[type] = w.cards[type];
+    const card = w.card && typeof w.card === 'object'
+      ? Object.fromEntries(Object.entries(w.card).filter(([, v]) => typeof v === 'string')) : null;
+    const url = youtube(w.url);
+    return { ...base, ...(w.chunk === true ? { chunk: true } : {}), card, url, sentence: text(w.sentence), translation: text(w.translation), time: finite(w.time) ? w.time : 0 };
+  });
+  const sounds = {};
+  for (const entry of added) {
+    const clip = data.audio && Object.hasOwn(data.audio, entry.word) ? data.audio[entry.word] : null;
+    if (!goodAudio(clip?.audio)) continue;
+    entry.audio = true;
+    sounds[soundKey(entry.word)] = { audio: clip.audio, from: seconds(clip.from), to: seconds(clip.to) };
+  }
+  const known = Object.fromEntries(Object.entries(data.marks || {}).filter(([, v]) => v === 'known' || v === 'learning'));
+  const allDays = await days();
+  for (const [date, day] of Object.entries(data.days || {})) {
+    if (/^\d{4}-\d\d-\d\d$/.test(date) && !allDays[date]) allDays[date] = Object.fromEntries(Object.entries(day || {}).filter(([, v]) => finite(v)));
+  }
+  const history = await log();
+  const seen = new Set(history.map((e) => `${e.t}|${e.word}`));
+  for (const e of Array.isArray(data.log) ? data.log : []) {
+    if (finite(e?.t) && text(e.word) && !seen.has(`${e.t}|${e.word}`)) history.push({ t: e.t, word: e.word, type: e.type, rating: e.rating, state: e.state });
+  }
+  const seenVideos = await watch();
+  for (const [date, videos] of Object.entries(data.watch || {})) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(date)) continue;
+    for (const [id, v] of Object.entries(videos || {})) {
+      if (!videoIdOk(id) || !finite(v?.seconds) || seenVideos[date]?.[id]) continue;
+      (seenVideos[date] ||= {})[id] = { seconds: v.seconds, first: finite(v.first) ? v.first : 0, last: finite(v.last) ? v.last : 0, at: finite(v.at) ? v.at : 0, title: short(v.title, 200), channel: short(v.channel, 100) };
+    }
+  }
+  await chrome.storage.local.set({
+    watch: seenVideos, ...sounds, words: [...list, ...added], marks: { ...known, ...(await marks()) }, days: allDays, log: history.sort((a, b) => a.t - b.t).slice(-20000)
+  });
+  return added.length;
+});
+
+// Days in a row with any activity, counting back from today (or yesterday, so the streak is not lost at midnight).
+export function streak(all, now = new Date()) {
+  const date = new Date(now);
+  const active = () => { const d = all[today(date)]; return d && (d.saved || d.reviewed || d.watched >= 60); };
+  if (!active()) date.setDate(date.getDate() - 1);
+  let length = 0;
+  while (active()) { length++; date.setDate(date.getDate() - 1); }
+  return length;
+}
+
+export const cached = (key) => read('cache', {}).then((c) => c[key]);
+export const remember = (key, value) => inTurn(async () => {
+  const cache = await read('cache', {});
+  cache[key] = value;
+  const keys = Object.keys(cache);
+  for (const old of keys.slice(0, Math.max(0, keys.length - 400))) delete cache[old];
+  await chrome.storage.local.set({ cache });
+});

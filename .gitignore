@@ -1,0 +1,18 @@
+# Only our own work goes in. Anything new at the top level stays out until it is listed here,
+# so copies of other extensions, old backups and local tool folders are never pushed by accident.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/PRODUCT.md
+!/DESIGN.md
+!/docs/
+!/tests/
+!/wordtrail/
+
+# never, wherever they turn up
+*.log
+*.pem
+*.crx
+.env
+.env.*

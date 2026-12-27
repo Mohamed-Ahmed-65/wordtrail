@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+const load = (f) => import(new URL(`../wordtrail/${f}`, import.meta.url));
+const store = {}; let listener; const sent = []; let aiReply = 'hello';
+globalThis.chrome = {
+  storage: { local: {
+    get: async (k) => ({ [k]: structuredClone(store[k]) }),
+    set: async (o) => { Object.assign(store, structuredClone(o)); }, setAccessLevel: () => {} } },
+  runtime: { id: 'me', getURL: (p) => p, onMessage: { addListener: (f) => { listener = f; } }, onInstalled: { addListener: () => {} } },
+  tabs: { query: async () => [{ id: 1 }], sendMessage: async (id, m) => sent.push(m), create: async () => {} }
+};
+globalThis.fetch = async (url, o) => ({ ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: aiReply } }] }) });
+
+// ---- sentences ----
+await load('src/subtitles.js');
+const subs = globalThis.WT.subs;
+const ev = (t, d, ...segs) => ({ tStartMs: t, dDurationMs: d, segs: segs.map((s) => (typeof s === 'string' ? { utf8: s } : { utf8: s[0], tOffsetMs: s[1] })) });
+const manual = { events: [ev(1000, 1500, 'So in college,'), ev(2500, 1500, 'I was a government major.'), ev(4200, 800, '(Laughter)'), ev(5000, 2000, 'Now,\nwhen a student writes')] };
+let lines = subs.sentences(manual);
+assert.deepEqual(lines.map((l) => l.text), ['So in college, I was a government major.', 'Now, when a student writes']);
+assert.equal(lines[0].start, 1); assert.equal(lines[0].end, 4);
+// automatic captions: word timings, blank "append" events, no punctuation
+const auto = { events: [{ tStartMs: 0, dDurationMs: 9000 }, ev(100, 4000, ['so', 0], [' in', 200]), ev(1000, 100, '\n'), ev(1100, 3000, ['college', 0], [' I', 500], [' was', 700]), ev(9000, 1000, ['later', 0], [' on', 300])] };
+lines = subs.sentences(auto);
+assert.deepEqual(lines.map((l) => l.text), ['so in college I was', 'later on']);
+assert.equal(subs.sentences({ events: [ev(0, 30000, ...Array.from({ length: 60 }, (_, i) => [` w${i}`, i * 400]))] }).every((l) => l.text.split(' ').length <= 20), true);
+// automatic captions cut at the longest breath, losing no word
+const talk = Array.from({ length: 30 }, (_, i) => [` w${i}`, i * 300 + (i >= 9 ? 700 : 0) + (i >= 21 ? 700 : 0)]);
+const cut = subs.sentences({ events: [ev(0, 30000, ...talk)] });
+assert.deepEqual(cut.map((l) => l.text.split(' ')[0]), ['w0', 'w9', 'w21']);
+assert.equal(cut.map((l) => l.text).join(' '), Array.from({ length: 30 }, (_, i) => `w${i}`).join(' '));
+assert.ok(cut.every((l, i) => !i || l.start >= cut[i - 1].end - 0.01));
+subs.addTranslation(lines, { events: [ev(0, 90, 'مقدمة'), ev(150, 2000, 'في الجامعة'), ev(2150, 800, 'كنت'), ev(9000, 900, 'بعدين')] });
+assert.equal(lines[1].translation, 'بعدين'); assert.ok(lines[0].translation.includes('في الجامعة كنت'));
+assert.equal(subs.lineAt(lines, 0), -1); assert.equal(subs.lineAt(lines, 3), 0); assert.equal(subs.lineAt(lines, 99), 1);
+assert.deepEqual(subs.compare('Fresh eggs cost more now.', 'fresh eggs more now').marked.filter((m) => !m.hit).map((m) => m.word), ['cost']);
+for (const w of ['walks', 'walked', 'stories', 'making', "isn’t", 'the']) assert.ok(subs.isCommon(w), w);
+for (const w of ['bakery', 'procrastinator']) assert.ok(!subs.isCommon(w), w);
+const st = subs.study([{ text: 'The bakery sells bread. The bakery!' }], { bread: 'known' });
+assert.equal(st.words[0].word, 'bakery'); assert.equal(st.words[0].count, 2);
+
+// ---- scheduler ----
+const sch = await load('scheduler.js');
+const DAY = 86400000;
+const now = new Date(2026, 11, 27, 12).getTime();
+const fresh = sch.newCard(now);
+const p = sch.preview(fresh, 0.9, now);
+assert.deepEqual([1, 2, 3].map((r) => Math.round((p[r].due - now) / 60000)), [1, 6, 10]);
+// FSRS-6 first stabilities are its first four weights; at 90% the interval equals the stability.
+assert.equal(p[4].state, 2); assert.ok(Math.abs(p[4].stability - 8.2956) < 1e-6);
+assert.ok(Math.abs(p[4].scheduled_days - 8) <= 2, 'easy interval ' + p[4].scheduled_days);
+assert.ok(Math.abs(p[3].stability - 2.3065) < 1e-6);
+let card = sch.answer(p[3], 3, 0.9, now + 10 * 60000);
+assert.equal(card.state, 2); assert.ok(card.scheduled_days >= 1 && card.scheduled_days <= 4);
+const later = card.due + 3600000;
+const good = sch.answer(card, 3, 0.9, later), lapse = sch.answer(card, 1, 0.9, later);
+assert.ok(good.scheduled_days > card.scheduled_days); assert.equal(lapse.state, 3); assert.equal(lapse.lapses, 1);
+assert.ok(sch.answer(card, 3, 0.8, later).scheduled_days > sch.answer(card, 3, 0.97, later).scheduled_days);
+assert.throws(() => sch.answer(card, 7, 0.9, later));
+
+// ---- storage, limits, migration ----
+const words = await load('words.js');
+const prefs = { newPerDay: 20, reviewsPerDay: 200, cloze: true, listening: true };
+await words.saveWord({ word: 'bakery', sentence: 'She runs a bakery.' });
+await words.saveWord({ word: 'bread', sentence: 'Fresh bread.' });
+let list = await words.words();
+let q = sch.queue(list, [], prefs);
+assert.equal(q.counts.new, 2, 'one card per word per day');
+assert.equal(sch.queue(list, [], { ...prefs, newPerDay: 1 }).counts.new, 1);
+await words.grade({ word: 'bakery', type: 'meaning', rating: 4, retention: 0.9 });
+list = await words.words();
+q = sch.queue(list, await words.log(), prefs);
+assert.deepEqual(q.items.map((i) => i.word), ['bread'], 'sibling cards wait until tomorrow');
+assert.equal(sch.queue(list, await words.log(), { ...prefs, newPerDay: 1 }).total, 0, 'daily new limit counts what was done');
+q = sch.queue(list, await words.log(), prefs, Date.now() + DAY);
+assert.ok(q.items.some((i) => i.word === 'bakery' && i.type !== 'meaning'));
+// learning card comes first when due
+await words.grade({ word: 'bread', type: 'meaning', rating: 1, retention: 0.9 });
+q = sch.queue(await words.words(), await words.log(), prefs, Date.now() + 2 * 60000);
+assert.equal(q.items[0].word, 'bread'); assert.equal(q.counts.learning, 1);
+assert.equal((await words.days())[words.today()].reviewed, 2);
+// a gap card needs the word in the sentence
+await words.saveWord({ word: 'zebra', sentence: 'No such thing here.' });
+list = await words.words();
+assert.ok(!sch.queue(list.filter((w) => w.word === 'zebra'), [], { ...prefs, listening: false }).items.some((i) => i.type === 'cloze'));
+const sum = sch.summary(list, await words.log(), prefs);
+assert.equal(sum.history.at(-1), 2); assert.equal(Object.values(sum.states).reduce((a, b) => a + b), 9);
+// words from version 0.2
+const old = words.upgrade({ word: 'old', sentence: 's', note: 'n', box: 3, due: now + 5 * DAY, time: now });
+assert.equal(old.cards.meaning.state, 2); assert.equal(old.cards.meaning.due, now + 5 * DAY); assert.equal(old.card.meaning, 'n');
+assert.ok(sch.answer(old.cards.meaning, 3, 0.9, now + 5 * DAY).scheduled_days > 7);
+// backup and restore
+const saved = await words.backup();
+for (const k of Object.keys(store)) delete store[k];
+assert.equal(await words.restore(JSON.parse(JSON.stringify(saved))), 3);
+assert.equal((await words.words()).find((w) => w.word === 'bakery').cards.meaning.state, 2);
+assert.equal(await words.restore(saved), 0); assert.equal((await words.log()).length, 2);
+await assert.rejects(words.restore({ words: [] }), /backup/);
+await words.restore({ app: 'wordtrail', words: [{ word: 'evil', url: 'javascript:alert(1)', cards: { meaning: { due: 'x' } }, card: { meaning: { a: 1 } } }], marks: { evil: 'hack' } });
+const evil = (await words.words()).find((w) => w.word === 'evil');
+assert.equal(evil.url, ''); assert.equal(evil.cards.meaning.state, 0); assert.deepEqual(evil.card, {}); assert.equal((await words.marks()).evil, undefined);
+
+// ---- background ----
+for (const k of Object.keys(store)) delete store[k];
+const bg = await load('background.js');
+const send = (m, id = 'me') => new Promise((done) => { if (listener(m, { id }, done) === false) done('ignored'); });
+assert.equal((await send({ type: 'card', word: 'a', sentence: 'b' })).code, 'setup');
+assert.equal(await send({ type: 'state' }, 'other'), 'ignored');
+store.settings = { provider: 'custom', keys: {}, models: { custom: 'm' }, customBase: 'http://localhost:1/v1' };
+await send({ type: 'saveWord', word: 'bakery', sentence: 'A bakery.' });
+aiReply = 'Sure:\n```json\n{"meaning":"مخبز","definition":"a bread shop","level":"B1","junk":{"x":1}}\n```';
+assert.deepEqual((await send({ type: 'card', word: 'bakery', sentence: 'A bakery.' })).data, { meaning: 'مخبز', definition: 'a bread shop', level: 'B1' });
+aiReply = 'changed';
+assert.equal((await send({ type: 'card', word: 'bakery', sentence: 'A bakery.' })).data.meaning, 'مخبز', 'cached');
+assert.equal(store.words[0].card.meaning, 'مخبز', 'kept on the saved word');
+await send({ type: 'setPrefs', patch: { newPerDay: 5, uiLang: 7, evil: 1 } });
+assert.equal(store.prefs.newPerDay, 5); assert.equal(store.prefs.uiLang, 'ar'); assert.equal(store.prefs.evil, undefined);
+assert.equal((await send({ type: 'grade', word: 'bakery', cardType: 'meaning', rating: 3 })).ok, true);
+assert.equal((await send({ type: 'state' })).data.saved[0], 'bakery');
+aiReply = '[{"word":"w","meaning":"m"}, {"bad":1}]';
+assert.deepEqual((await send({ type: 'picks', words: ['w'], transcript: 't' })).data, [{ word: 'w', meaning: 'm' }]);
+assert.ok(sent.some((m) => m.type === 'changed'));
+await send({ type: 'saveWord', word: 'link', sentence: 's', url: 'javascript:alert(1)' });
+assert.equal(store.words[0].url, '');
+console.log('All logic checks passed');

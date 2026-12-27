@@ -1,0 +1,47 @@
+# WordTrail
+
+تعلّم الإنجليزي من فيديوهات يوتيوب اللي بتحبها.
+
+A Chrome extension for Arabic speakers learning English while they watch YouTube: tap a word, understand it from its sentence, keep it, and meet it again in spaced review.
+
+**Status:** in development. Not published in any store, and not yet fully tried on real YouTube.
+
+## What it does
+
+- One clickable subtitle line inside the video, with an Arabic or English-only mode.
+- Word cards, phrase and sentence saving, pronunciation from the video's own audio, part repeat.
+- Transcript and practice beside the video.
+- FSRS flashcards (the algorithm Anki uses), with backup and export.
+- History by day, a habit tracker and a shareable day card.
+- AI help with your own API key. No accounts and no server of ours.
+
+## Install
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. **Load unpacked** and choose the `wordtrail` folder.
+3. Open a YouTube video with English captions.
+
+## Tests
+
+Node 22 or newer. The browser test also needs Chromium (`npx playwright install chromium`, or set `CHROMIUM_PATH`).
+
+```
+node tests/unit.mjs
+node tests/providers.mjs
+node tests/e2e.mjs
+```
+
+The browser test runs against a stand-in video page, not real YouTube.
+
+## Privacy
+
+Words, history and settings, including your API key, stay in the browser's local storage. Text from a video is sent to the AI provider you choose, only when you set one up. Video thumbnails are loaded from `i.ytimg.com`.
+
+## Credits
+
+- [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) (MIT, licence in `wordtrail/vendor/`).
+- Habit strength uses the smoothing formula of [Loop Habit Tracker](https://github.com/iSoron/uhabits). The code here is our own.
+
+## Licence
+
+Not chosen yet. Until one is added, all rights are reserved.
