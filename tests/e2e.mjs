@@ -47,6 +47,16 @@ const server = createServer((req, res) => {
       res.setHeader('content-type', 'image/png'); res.setHeader('access-control-allow-origin', '*');
       return res.end(png(640, 360, colours[url.pathname.length % 4]));
     }
+    if (url.pathname === '/wiki-api') {
+      const word = url.searchParams.get('titles');
+      res.setHeader('content-type', 'application/json'); res.setHeader('access-control-allow-origin', '*');
+      return res.end(JSON.stringify({ query: { pages: [{ title: `File:en-us-${word}.wav`, imageinfo: [{ url: `${origin}/wiki-file/${encodeURIComponent(word)}.wav`, size: 844 }] }] } }));
+    }
+    if (url.pathname.startsWith('/wiki-file/')) {
+      const wav = Buffer.alloc(844); wav.write('RIFF'); wav.writeUInt32LE(836, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(800, 40); wav.fill(128, 44);
+      res.setHeader('content-type', 'audio/wav'); res.setHeader('access-control-allow-origin', '*');
+      return res.end(wav);
+    }
     if (url.pathname === '/watch') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(PAGE); }
     if (url.pathname === '/api/timedtext') {
       requests.push(url.search);
@@ -82,6 +92,7 @@ writeFileSync(join(ext, 'background.js'), readFileSync(join(ext, 'background.js'
 
 writeFileSync(join(ext, 'history.js'), readFileSync(join(ext, 'history.js'), 'utf8').replace("'https://i.ytimg.com/vi/'", `'${origin}/thumb/'`));
 // Branded Chrome no longer loads unpacked extensions from the command line: use Chromium (`npx playwright install chromium`).
+writeFileSync(join(ext, 'pronounce.js'), readFileSync(join(ext, 'pronounce.js'), 'utf8').replace("'https://en.wiktionary.org/w/api.php'", `'${origin}/wiki-api'`).replace("'https://upload.wikimedia.org/'", `'${origin}/wiki-file/'`));
 const chromeExe = process.env.CHROMIUM_PATH || join(process.env.LOCALAPPDATA, 'ms-playwright/chromium-1234/chrome-win64/chrome.exe');
 const profile = join(work, 'profile');
 const browser = spawn(chromeExe, ['--headless=new', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
@@ -737,6 +748,10 @@ try {
   ok('the words added are the ones that were listed', await app.run(`chrome.storage.local.get('words').then((d) => d.words.slice(0, 10).map((w) => w.word).join())`) === listed);
   ok('ten words go to review, with a meaning on each card', (await count()) === had + 10 && await app.run(`chrome.storage.local.get('words').then((d) => d.words.slice(0, 10).every((w) => !w.sentence && (w.card.definition || w.card.meaning)))`));
   await app.run(`window.scrollTo(0, document.body.scrollHeight)`); await sleep(500); await app.shot('l-added.png');
+  await app.run(`(() => { window.__played = []; const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { window.__played.push(this.src.slice(0, 5)); return play.call(this); }; })()`);
+  const spoken = await app.run(`(() => { const li = document.querySelector('.nextlist li'); li.querySelector('.ib').click(); return li.dataset.word; })()`);
+  await until('recording played', () => app.run(`window.__played.includes('blob:')`));
+  ok('the speaker on a list word plays a person’s recording', await app.run(`chrome.storage.local.get(${JSON.stringify('say:' + spoken)}).then((d) => d[${JSON.stringify('say:' + spoken)}]?.startsWith('data:audio/wav;base64,'))`));
   await app.run(`document.querySelector('[data-target="C1"]').click()`);
   await until('goal', () => app.run(`document.querySelectorAll('.ladder li').length === 5`));
   ok('the goal level changes the road shown', true);

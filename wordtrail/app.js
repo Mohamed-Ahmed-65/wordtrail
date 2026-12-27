@@ -28,6 +28,7 @@ async function loadPrefs() {
   prefs = (await send({ type: 'state' })).prefs;
   WT.setLang(prefs.uiLang);
   subs.setLevel(prefs.level);
+  WT.setVoice(prefs.voice);
   WT.paint(prefs.theme);
   theme();
   document.documentElement.lang = WT.lang();
@@ -140,9 +141,14 @@ async function hear(entry, whole = false) {
 const watchUrl = (entry) => (entry.audio ? entry.url : entry.url.replace(/([?&]t=)(\d+)s$/, (_, key, s) => `${key}${Math.max(0, s - 4)}s`));
 
 function speaker(entry, whole = false) {
-  const label = whole ? t('hearSentence') : t(entry.audio ? 'fromVideo' : 'computerVoice');
+  const label = whole ? t('hearSentence') : t(entry.audio ? 'fromVideo' : entry.chunk ? 'computerVoice' : 'fromDictionary');
   return el('button', { type: 'button', className: `sound ${entry.audio ? 'real' : ''}`, title: label, 'aria-label': label, onclick: () => hear(entry, whole) }, WT.icon('sound'));
 }
+
+// The dictionary's clear pronunciation, beside the one from the video.
+const dictionary = (entry) => (entry.audio && !entry.chunk
+  ? el('button', { type: 'button', className: 'sound', title: t('fromDictionary'), 'aria-label': t('fromDictionary'), onclick: () => speak(entry.word) }, WT.icon('book'))
+  : null);
 
 // English only: the Arabic stays out of sight until it is asked for.
 function arabicOnRequest(texts) {
@@ -209,7 +215,7 @@ function back({ entry }) {
   }
   const meaning = arabic() ? c.meaning : c.definition;
   return [
-    el('h3', { className: 'word', dir: 'ltr' }, entry.word, ' ', speaker(entry)),
+    el('h3', { className: 'word', dir: 'ltr' }, entry.word, ' ', speaker(entry), dictionary(entry) || ''),
     c.ipa ? el('p', { className: 'muted', dir: 'ltr', textContent: `/${c.ipa.replaceAll('/', '')}/` }) : null,
     meaning ? el('p', { className: 'meaning', dir: 'auto', textContent: meaning }) : null,
     arabic() && c.definition ? el('p', { dir: 'ltr', textContent: c.definition }) : null,
@@ -418,6 +424,9 @@ const choose = (options, value, onchange) => {
   select.value = value;
   return select;
 };
+// Chrome lists its voices a moment after the page opens.
+globalThis.speechSynthesis?.addEventListener('voiceschanged', () => { if (page === 'settings') draw(); });
+
 const setPref = async (patch) => { await send({ type: 'setPrefs', patch }); await loadPrefs(); };
 
 async function aiPanel() {
@@ -508,6 +517,7 @@ async function settings() {
       field(t('helpLabel'), choose([['ar', 'عربي'], ['en', 'English']], prefs.help, async (v) => { await setPref({ help: v }); draw(); })),
       field(t('native'), choose([['ar', 'العربية'], ['fr', 'Français'], ['es', 'Español'], ['tr', 'Türkçe'], ['ur', 'اردو'], ['id', 'Indonesia'], ['fa', 'فارسی'], ['de', 'Deutsch'], ['zh-Hans', '中文']], prefs.native, (v) => setPref({ native: v }))),
       field(t('level'), choose(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((l) => [l, l]), prefs.level, (v) => setPref({ level: v, tested: true }))),
+      field(t('voiceLabel'), choose([['', t('voiceAuto')], ...WT.voices().map((v) => [v.name, v.name])], prefs.voice, async (v) => { await setPref({ voice: v }); speak('This is how sentences will sound.'); })),
       field(t('trMode'), choose(['off', 'hover', 'always'].map((v) => [v, t(`tr_${v}`)]), prefs.translation, (v) => setPref({ translation: v }))),
       field(t('size'), choose([['s', 'S'], ['m', 'M'], ['l', 'L']], prefs.size, (v) => setPref({ size: v }))),
       field(t('modeLabel'), choose([['watch', t('modeWatch')], ['study', t('modeStudy')], ['play', t('modePlay')]], prefs.mode, (v) => setPref({ mode: v }))),

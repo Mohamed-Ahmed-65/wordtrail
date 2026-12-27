@@ -139,6 +139,8 @@
     // sound
     taping: ['بسجّل الصوت للكروت…', 'Recording the sound for your cards…'], fromVideo: ['صوت من الفيديو', 'Sound from the video'],
     computerVoice: ['صوت الكمبيوتر (لسه مفيش تسجيل)', 'Computer voice (no recording yet)'],
+    fromDictionary: ['نطق من القاموس (صوت بني آدم)', 'Dictionary recording (a real voice)'],
+    voiceLabel: ['صوت الكمبيوتر للجمل', 'Computer voice for sentences'], voiceAuto: ['تلقائي', 'Automatic'],
     soundHint: ['اللي لسه من غير تسجيل: دوس "شوفها في الفيديو" وسيب الجملة تعدّي، وصوتها هيتسجّل لوحده. لو فاتتك، دوس على وقتها في النص جنب الفيديو.', 'No recording yet? Open "See it in the video" and let the sentence play; its sound is recorded by itself. If you miss it, click its time in the transcript.'],
     hearSentence: ['اسمع الجملة', 'Hear the sentence'],
 

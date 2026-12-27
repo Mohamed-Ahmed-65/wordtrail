@@ -399,6 +399,7 @@
         el('strong', { textContent: word, dir: 'ltr' }),
         iconButton('sound', t('hearInVideo'), () => hear(), { className: 'ib hear' }),
         el('button', { type: 'button', className: 'ib slow', title: t('hearSlow'), 'aria-label': t('hearSlow'), textContent: '0.6×', onclick: () => hear(0.6) }),
+        iconButton('book', t('fromDictionary'), () => { app.stopClip(); WT.speak(word); }, { className: 'ib dict' }),
         iconButton('loop', t('repeatLine'), () => { resumeAfterCard = false; closeCard(); app.loop(line.start, line.end); }),
         iconButton('close', t('close'), closeCard)),
       el('p', { className: 'sentence', dir: 'ltr' }, sentenceWithMark(line.text, open.id)),

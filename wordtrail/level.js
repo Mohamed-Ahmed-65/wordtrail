@@ -122,7 +122,7 @@ async function overview({ words, marks, prefs, placement }, redraw) {
       note ? el('p', { className: 'muted small note', role: 'status', textContent: note }) : null,
       shown.length
         ? el('ul', { className: 'nextlist' }, shown.map((word) => el('li', { 'data-word': word },
-          iconButton('sound', t('computerVoice'), () => speak(word), { className: 'ib' }),
+          iconButton('sound', t('fromDictionary'), () => speak(word), { className: 'ib' }),
           el('div', { dir: 'ltr' }, el('strong', { textContent: word }), el('span', { textContent: WT.DEFINITIONS?.[word] || '' })),
           el('button', {
             type: 'button', className: 'btn small', textContent: t('iKnow'),

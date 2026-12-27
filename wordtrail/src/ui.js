@@ -24,6 +24,7 @@
     cards: 'M8 4h11a2 2 0 0 1 2 2v10h-2V6H8zM3 9a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z',
     older: 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z',
     newer: 'M8.6 16.6 10 18l6-6-6-6-1.4 1.4L13.2 12z',
+    book: 'M4 4a2 2 0 0 1 2-2h13v17H6.5a1 1 0 0 0 0 2H19v1H6a2 2 0 0 1-2-2zm4 3v2h7V7z',
     bookmark: 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z',
     check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z', plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
     trail: 'M5 19a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm7-5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm7-5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z'
@@ -69,9 +70,66 @@
     });
   }
 
-  function speak(text, rate = 0.95) {
+  // ---- sound ----
+  // A single word is played from a recording of a person (see pronounce.js). The computer voice is for
+  // sentences, and for words nobody has recorded.
+
+  const audible = new Audio();
+  let context = null;
+  let source = null;
+  let turn = 0; // a newer request silences an older one still on its way
+  let voiceName = '';
+  const setVoice = (name) => { voiceName = name || ''; };
+
+  // English voices, the most natural first.
+  function voices() {
+    const rank = (v) => (/natural|neural/i.test(v.name) ? 8 : 0) + (/google (us|uk) english/i.test(v.name) ? 4 : 0) + (/en[-_]us/i.test(v.lang) ? 1 : 0);
+    return speechSynthesis.getVoices().filter((v) => /^en\b|^en[-_]/i.test(v.lang)).sort((a, b) => rank(b) - rank(a));
+  }
+
+  function hush() {
     speechSynthesis.cancel();
-    speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(text), { lang: 'en-US', rate }));
+    audible.pause();
+    try { source?.stop(); } catch { /* already over */ }
+  }
+
+  async function play(data, rate) {
+    const bytes = Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+    try {
+      // A media element keeps the pitch when slowed down.
+      URL.revokeObjectURL(audible.src);
+      audible.src = URL.createObjectURL(new Blob([bytes], { type: data.slice(5, data.indexOf(';')) }));
+      audible.playbackRate = rate;
+      await audible.play();
+    } catch {
+      // A page may refuse the element; decoded sound is not subject to that.
+      context ||= new AudioContext();
+      await context.resume();
+      source = context.createBufferSource();
+      source.buffer = await context.decodeAudioData(bytes.buffer);
+      source.playbackRate.value = rate;
+      source.connect(context.destination);
+      source.start();
+    }
+  }
+
+  async function speak(text, rate = 0.95) {
+    const mine = ++turn;
+    hush();
+    if (/^\p{L}[\p{L}'’-]{0,39}$/u.test(text)) {
+      try {
+        const found = await send({ type: 'pronounce', word: text });
+        if (mine !== turn) return;
+        if (found.audio) return await play(found.audio, rate < 0.8 ? 0.75 : 1);
+      } catch (e) {
+        console.warn('WordTrail recording', e);
+      }
+      if (mine !== turn) return;
+    }
+    const utterance = Object.assign(new SpeechSynthesisUtterance(text), { lang: 'en-US', rate });
+    const voice = voices().find((v) => v.name === voiceName) || voices()[0];
+    if (voice) utterance.voice = voice;
+    speechSynthesis.speak(utterance);
   }
 
   // A shadow root keeps our styles and YouTube's apart, and keeps typing away from YouTube's shortcuts.
@@ -107,5 +165,5 @@
   // 'auto' follows whatever is around: the system, or YouTube.
   const isDark = (appearance, auto) => appearance === 'dark' || (appearance !== 'light' && auto);
 
-  Object.assign(WT, { el, icon, iconButton, send, words, speak, shadow, paint, swatches, isDark, THEMES });
+  Object.assign(WT, { el, icon, iconButton, send, words, speak, voices, setVoice, shadow, paint, swatches, isDark, THEMES });
 })();

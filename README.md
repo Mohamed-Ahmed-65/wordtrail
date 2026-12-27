@@ -36,11 +36,12 @@ The browser test runs against a stand-in video page, not real YouTube.
 
 ## Privacy
 
-Words, history and settings, including your API key, stay in the browser's local storage. Text from a video is sent to the AI provider you choose, only when you set one up. Video thumbnails are loaded from `i.ytimg.com`.
+Words, history and settings, including your API key, stay in the browser's local storage. Text from a video is sent to the AI provider you choose, only when you set one up. Video thumbnails are loaded from `i.ytimg.com`. When you play a single word, that word is looked up on Wiktionary for a recording.
 
 ## Credits
 
 - Word levels: CEFR-J (Tono Laboratory, TUFS), Octanove (CC BY-SA 4.0) and the NGSL lists (CC BY-SA 4.0). See [data/sources](data/sources/README.md).
+- Word recordings: contributors to Wiktionary and Wikimedia Commons, under their CC licences.
 - [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) (MIT, licence in `wordtrail/vendor/`).
 - Habit strength uses the smoothing formula of [Loop Habit Tracker](https://github.com/iSoron/uhabits). The code here is our own.
 

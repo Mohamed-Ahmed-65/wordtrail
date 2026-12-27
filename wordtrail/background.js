@@ -1,11 +1,12 @@
 import { PROVIDERS, ask, listModels } from './providers.js';
 import * as store from './words.js';
+import { pronounce } from './pronounce.js';
 import { queue } from './scheduler.js';
 
 const AI_DEFAULTS = { provider: 'anthropic', keys: {}, models: {}, customBase: '' };
 const PREF_DEFAULTS = {
   uiLang: 'ar', native: 'ar', level: 'A2', target: 'B2', tested: false, enabled: true, translation: 'hover',
-  mode: 'watch', help: 'ar', autoHints: true, hoverPause: true, autoCaptions: true, size: 'm', panel: true, theme: 'sage', appearance: 'auto', goal: 10,
+  mode: 'watch', help: 'ar', autoHints: true, hoverPause: true, autoCaptions: true, size: 'm', panel: true, theme: 'sage', appearance: 'auto', goal: 10, voice: '',
   newPerDay: 20, reviewsPerDay: 200, retention: 90, cloze: true, listening: true
 };
 const LANGUAGES = { ar: 'Arabic', fr: 'French', es: 'Spanish', tr: 'Turkish', ur: 'Urdu', id: 'Indonesian', fa: 'Persian', de: 'German', 'zh-Hans': 'Chinese' };
@@ -123,6 +124,7 @@ const handlers = {
   forgetVideo: changing(({ date, video }) => store.forgetVideo(date, video)),
 
   card,
+  pronounce: ({ word }) => pronounce(word),
   grammar: ({ sentence }) => run((language) =>
     `Explain the grammar and any idioms in this sentence, briefly, in ${language}, with the English parts quoted.\n"${clip(sentence, 600)}"`),
   translate: ({ sentence }) => run((language) => `Translate into natural ${language}. Give only the translation.\n"${clip(sentence, 600)}"`, { own: true }),

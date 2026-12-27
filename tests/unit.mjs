@@ -173,4 +173,36 @@ added = store.words.find((w) => w.word === 'adequate');
 assert.deepEqual([added.sentence, added.time, added.card.definition], ['The food was adequate.', 5, 'enough']);
 assert.ok(!(await send({ type: 'state' })).data.bare.includes('adequate'));
 assert.equal((await send({ type: 'state' })).data.prefs.target, 'B2');
+
+// ---- recordings ----
+const { pickRecording, isWord, pronounce } = await load('pronounce.js');
+const file = (title, size = 1000) => ({ title: `File:${title}`, url: `https://upload.wikimedia.org/x/${title}`, size });
+const listed = [file('LL-Q1860 (eng)-Ana-pad.wav'), file('En-uk-pad.ogg'), file('en-us-pad.ogg'), file('En-us-notepad.ogg'), file('Fr-pad.ogg')];
+assert.ok(pickRecording(listed, 'pad').endsWith('/en-us-pad.ogg'));
+assert.ok(pickRecording(listed.filter((f) => !f.title.includes('en-us')), 'pad').endsWith('/En-uk-pad.ogg'));
+assert.ok(pickRecording([listed[0]], 'pad').endsWith('Ana-pad.wav'));
+assert.equal(pickRecording([listed[3], listed[4]], 'pad'), '');
+assert.equal(pickRecording([{ ...listed[2], url: 'https://elsewhere.example/a.ogg' }], 'pad'), '');
+assert.equal(pickRecording([file('en-us-pad.ogg', 5e6)], 'pad'), '');
+assert.ok(pickRecording([file('En-us-record (verb).ogg')], 'record'));
+assert.deepEqual([isWord('don’t'), isWord('two words'), isWord('<b>')], [true, false, false]);
+// asked once: a recording, or the fact that there is none, is remembered
+let asked = 0;
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  asked++;
+  if (String(url).includes('api.php')) {
+    return { ok: true, json: async () => ({ query: { pages: String(url).includes('titles=pad') ? [{ title: 'File:en-us-pad.ogg', imageinfo: [{ url: 'https://upload.wikimedia.org/x/en-us-pad.ogg', size: 4 }] }] : [] } }) };
+  }
+  return { ok: true, arrayBuffer: async () => new Uint8Array([79, 103, 103, 83]).buffer };
+};
+assert.equal((await pronounce('Pad')).audio, 'data:audio/ogg;base64,T2dnUw==');
+assert.equal((await pronounce('zzxqv')).audio, '');
+await pronounce('pad');
+await pronounce('zzxqv');
+assert.equal(asked, 3);
+globalThis.fetch = async () => ({ ok: false, status: 503 });
+await assert.rejects(pronounce('later'));
+assert.equal(store['say:later'], undefined);
+globalThis.fetch = realFetch;
 console.log('All logic checks passed');
