@@ -4,7 +4,7 @@
 
   const state = {
     videoId: '', lines: [], source: '', status: 'waiting', index: -1, hideText: false, range: null, sheet: false, blank: -1,
-    prefs: null, marks: {}, saved: new Set(), silent: [], ai: false, streak: 0, due: 0
+    prefs: null, marks: {}, saved: new Set(), silent: [], bare: [], ai: false, streak: 0, due: 0
   };
   const listeners = new Set();
   const emit = (what) => listeners.forEach((fn) => { try { fn(what); } catch (e) { console.warn('WordTrail', e); } });
@@ -438,6 +438,18 @@
     playLine(index);
   }
 
+  // A word taken from a level list gets its sentence the first time it is said.
+  function giveContext(line) {
+    if (!line || !state.bare.length) return;
+    const said = new Set(subs.wordsIn(line.text));
+    for (const word of state.bare.filter((w) => said.has(subs.normalize(w)))) {
+      state.bare = state.bare.filter((w) => w !== word);
+      const url = `https://www.youtube.com/watch?v=${state.videoId}&t=${Math.floor(line.start)}s`;
+      send({ type: 'giveContext', word, sentence: line.text, translation: line.translation || '', url, time: line.start })
+        .catch((e) => console.warn('WordTrail', e));
+    }
+  }
+
   function tick() {
     const now = performance.now();
     const elapsed = Math.min(1, (now - lastTick) / 1000);
@@ -483,7 +495,7 @@
 
     let index = subs.lineAt(state.lines, time);
     if (index >= 0 && time > state.lines[index].end + 2) index = -1;
-    if (index !== state.index) { state.index = index; emit('line'); }
+    if (index !== state.index) { state.index = index; emit('line'); giveContext(state.lines[index]); }
   }
 
   document.addEventListener('seeking', () => { pausedFor = -1; before = Infinity; stopPassing(false); }, true);
@@ -499,9 +511,10 @@
     }
     const native = state.prefs?.native;
     Object.assign(state, {
-      prefs: data.prefs, marks: data.marks, saved: new Set(data.saved), silent: data.silent || [], ai: data.ai, streak: data.streak, due: data.due
+      prefs: data.prefs, marks: data.marks, saved: new Set(data.saved), silent: data.silent || [], bare: data.bare || [], ai: data.ai, streak: data.streak, due: data.due
     });
     globalThis.WT.setLang(data.prefs.help === 'en' ? 'en' : data.prefs.uiLang);
+    subs.setLevel(data.prefs.level);
     globalThis.WT.paint(data.prefs.theme);
     emit('prefs');
     if (native && native !== data.prefs.native) translate();

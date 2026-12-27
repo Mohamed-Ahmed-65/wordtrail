@@ -33,10 +33,24 @@
   const normalize = (word) => String(word).toLowerCase().replace(/’/g, "'");
   const wordsIn = (text) => (String(text).match(new RegExp(WORD, 'gu')) || []).map(normalize);
 
-  // True for a common word, including simple endings (walks, walked, walking, stories, stopped).
-  function isCommon(word) {
-    const w = normalize(word);
-    if (w.length < 2 || COMMON.has(w)) return true;
+  // ---- levels (CEFR): the lists are in data/levels.js ----
+
+  const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+  let mine = 0; // the learner's level, 1 to 6; 0 until it is set
+  let table = null;
+
+  function levelTable() {
+    if (table) return table;
+    const data = WT.LEVEL_DATA;
+    if (!data) return null;
+    table = { level: new Map(), forms: new Map() };
+    data.lists.forEach((list, i) => list.split(' ').forEach((w) => table.level.set(w, i + 1)));
+    for (const pair of data.forms.split(' ')) table.forms.set(...pair.split(':'));
+    return table;
+  }
+
+  // Simple endings: walks, walked, walking, stories, stopped.
+  function stemsOf(w) {
     const stems = [];
     const add = (cut, tail = '') => stems.push(w.slice(0, -cut) + tail);
     if (w.endsWith("'s")) add(2);
@@ -48,7 +62,30 @@
     if (w.endsWith('ing')) { add(3); add(3, 'e'); add(4); }
     if (w.endsWith('er') || w.endsWith('ly')) add(2);
     if (w.endsWith('est')) add(3);
-    return stems.some((s) => s.length > 1 && COMMON.has(s));
+    return stems.filter((s) => s.length > 1);
+  }
+
+  // 1 (A1) to 6 (C2), or 0 for a word no list has: a name, slang or a rare word.
+  function levelOf(word) {
+    const t = levelTable();
+    if (!t) return 0;
+    const w = normalize(word).replace(/'s$/, '');
+    const easiest = (list) => Math.min(...list.map((s) => t.level.get(s)).filter(Boolean));
+    let found = easiest([w, t.forms.get(w)]);
+    if (found === Infinity) found = easiest(stemsOf(w));
+    return found === Infinity ? 0 : found;
+  }
+
+  const setLevel = (name) => { mine = LEVELS.indexOf(name) + 1; };
+
+  // True for a word the learner should know already: at or under their level.
+  // With no level set, or for a word no list has, a short list of everyday words decides.
+  function isCommon(word) {
+    const w = normalize(word);
+    if (w.length < 2) return true;
+    const level = mine ? levelOf(w) : 0;
+    if (level) return level <= mine;
+    return COMMON.has(w) || stemsOf(w).some((s) => COMMON.has(s));
   }
 
   // One entry per timed chunk: a word in automatic captions, a whole caption in written ones.
@@ -233,5 +270,5 @@
     };
   }
 
-  WT.subs = { WORD, normalize, wordsIn, isCommon, pieces, sentences, align, span, addTranslation, lineAt, compare, study };
+  WT.subs = { WORD, LEVELS, normalize, wordsIn, isCommon, levelOf, setLevel, pieces, sentences, align, span, addTranslation, lineAt, compare, study };
 })();

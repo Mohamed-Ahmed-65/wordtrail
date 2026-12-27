@@ -53,6 +53,10 @@ Material 3 shapes: pill buttons, segmented buttons in place of short dropdowns, 
 
 The history page reads top to bottom: the habit (today's ring, strength, stage, 90-day curve), the year, the week, then one day with its videos and their thumbnails. Gold marks a goal that was reached. Entrances play when the page is opened, never on a live redraw. The day card is drawn on a canvas in the chosen theme, previewed exactly as it will be shared, in post, story and square.
 
+## My level
+
+One road from A1 to the target, a bar per level: quiet fill for levels already held, accent and gold for words learned and being learned above them. The test shows one word at a time with two equal choices and nothing else.
+
 ## Do's and Don'ts
 
 - Do keep at most two hinted words in a sentence.

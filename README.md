@@ -9,6 +9,7 @@ A Chrome extension for Arabic speakers learning English while they watch YouTube
 ## What it does
 
 - One clickable subtitle line inside the video, with an Arabic or English-only mode.
+- A two-minute level test (CEFR). Words above your level are pointed out, and a level page shows the next words to learn.
 - Word cards, phrase and sentence saving, pronunciation from the video's own audio, part repeat.
 - Transcript and practice beside the video.
 - FSRS flashcards (the algorithm Anki uses), with backup and export.
@@ -39,6 +40,7 @@ Words, history and settings, including your API key, stay in the browser's local
 
 ## Credits
 
+- Word levels: CEFR-J (Tono Laboratory, TUFS), Octanove (CC BY-SA 4.0) and the NGSL lists (CC BY-SA 4.0). See [data/sources](data/sources/README.md).
 - [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) (MIT, licence in `wordtrail/vendor/`).
 - Habit strength uses the smoothing formula of [Loop Habit Tracker](https://github.com/iSoron/uhabits). The code here is our own.
 

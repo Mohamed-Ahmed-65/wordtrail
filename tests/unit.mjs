@@ -121,4 +121,56 @@ assert.deepEqual((await send({ type: 'picks', words: ['w'], transcript: 't' })).
 assert.ok(sent.some((m) => m.type === 'changed'));
 await send({ type: 'saveWord', word: 'link', sentence: 's', url: 'javascript:alert(1)' });
 assert.equal(store.words[0].url, '');
+
+// ---- levels ----
+await load('data/levels.js');
+await load('data/definitions.js');
+const { LEVEL_DATA } = globalThis.WT;
+assert.equal(LEVEL_DATA.lists.length, 6);
+assert.equal(subs.levelOf('house'), 1);
+assert.equal(subs.levelOf('went'), 1); // another form of go
+assert.equal(subs.levelOf('Children'), 1);
+assert.equal(subs.levelOf("bakery's"), subs.levelOf('bakery'));
+assert.equal(subs.levelOf('zzxqv'), 0);
+assert.ok(subs.levelOf('hypothesis') >= 4);
+// what counts as new follows the learner's level
+subs.setLevel('A1');
+const hard = LEVEL_DATA.lists[3].split(' ')[0];
+assert.equal(subs.isCommon('house'), true);
+assert.equal(subs.isCommon(hard), false);
+subs.setLevel('B2');
+assert.equal(subs.isCommon(hard), true);
+assert.equal(subs.isCommon('hypothesis'), subs.levelOf('hypothesis') <= 4);
+assert.equal(subs.isCommon("don't"), true);
+const talkAbout = [{ text: `the house has a ${hard}` }];
+subs.setLevel('A1');
+assert.deepEqual(subs.study(talkAbout, {}).words.map((w) => w.word), [hard]);
+assert.deepEqual(subs.study(talkAbout, { [hard]: 'known' }).words, []);
+subs.setLevel('');
+
+// ---- the level test ----
+const { buildTest, score, MADE_UP, PER_LEVEL, TESTED } = await load('placement.js');
+assert.deepEqual(MADE_UP.filter((w) => subs.levelOf(w) !== 0), [], 'a made-up word is a real one');
+const items = buildTest(LEVEL_DATA.lists);
+assert.equal(items.length, TESTED.length * PER_LEVEL + MADE_UP.length);
+assert.equal(new Set(items.map((i) => i.word)).size, items.length);
+const knowsUpTo = (top) => items.map((i) => i.level >= 0 && i.level <= top);
+assert.equal(score(items, knowsUpTo(2)).level, 'B1');
+assert.equal(score(items, knowsUpTo(4)).level, 'C1');
+assert.deepEqual([score(items, knowsUpTo(-1)).level, score(items, knowsUpTo(-1)).below], ['A1', true]);
+const yesToAll = score(items, items.map(() => true));
+assert.equal(yesToAll.unsure, true);
+assert.equal(yesToAll.scores.B1, 0);
+
+// ---- cards from a level list ----
+assert.equal((await send({ type: 'addWords', entries: [{ word: 'adequate', card: { definition: 'enough', meaning: '' } }, { word: 'link', card: {} }] })).data, 1);
+let added = store.words.find((w) => w.word === 'adequate');
+assert.deepEqual([added.sentence, added.card.definition, store.marks.adequate], ['', 'enough', 'learning']);
+assert.ok((await send({ type: 'state' })).data.bare.includes('adequate'));
+await send({ type: 'giveContext', word: 'adequate', sentence: 'The food was adequate.', url: 'https://www.youtube.com/watch?v=abc&t=5s', time: 5 });
+await send({ type: 'giveContext', word: 'adequate', sentence: 'A later one.' });
+added = store.words.find((w) => w.word === 'adequate');
+assert.deepEqual([added.sentence, added.time, added.card.definition], ['The food was adequate.', 5, 'enough']);
+assert.ok(!(await send({ type: 'state' })).data.bare.includes('adequate'));
+assert.equal((await send({ type: 'state' })).data.prefs.target, 'B2');
 console.log('All logic checks passed');

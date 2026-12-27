@@ -100,6 +100,38 @@ export const saveWord = ({ word, sentence = '', translation = '', card = null, u
   }
 });
 
+// Words picked from a level list: saved with their meaning, no sentence yet.
+export const addWords = (entries) => inTurn(async () => {
+  const list = await words();
+  const have = new Set(list.map((w) => w.word.toLowerCase()));
+  const added = [];
+  for (const { word, card } of Array.isArray(entries) ? entries.slice(0, 30) : []) {
+    const id = short(word, 60).trim();
+    if (!id || have.has(id.toLowerCase())) continue;
+    have.add(id.toLowerCase());
+    const clean = Object.fromEntries(Object.entries(card || {}).filter(([, v]) => typeof v === 'string' && v).map(([k, v]) => [k, v.slice(0, 300)]));
+    added.push(upgrade({ word: id, sentence: '', translation: '', card: clean, url: '', time: 0, created: Date.now() }));
+  }
+  if (!added.length) return 0;
+  await chrome.storage.local.set({ words: [...added, ...list] });
+  await setMarks(added.map((w) => w.word), 'learning');
+  await addToDay('saved', added.length);
+  return added.length;
+});
+
+// The first time such a word is heard in a video, its card takes that sentence.
+export const giveContext = ({ word, sentence, translation, url, time }) => inTurn(async () => {
+  const list = await words();
+  const entry = list.find((w) => same(w.word, String(word)));
+  if (!entry || entry.sentence || !text(sentence)) return;
+  Object.assign(entry, { sentence: short(sentence, 600), translation: short(translation, 600), url: youtube(url), time: seconds(time) });
+  await chrome.storage.local.set({ words: list });
+});
+
+// The result of the level test.
+export const placement = () => read('placement', null);
+export const savePlacement = (result) => inTurn(() => chrome.storage.local.set({ placement: result }));
+
 export const setCard = (word, card) => inTurn(async () => {
   const list = await words();
   const entry = list.find((w) => same(w.word, word));
@@ -148,7 +180,7 @@ export async function backup() {
   const list = await words();
   const audio = {};
   for (const entry of list.filter((w) => w.audio)) audio[entry.word] = await sound(entry.word);
-  return { app: 'wordtrail', version: 1, saved: new Date().toISOString(), words: list, marks: await marks(), days: await days(), log: await log(), watch: await watch(), audio };
+  return { app: 'wordtrail', version: 1, saved: new Date().toISOString(), words: list, marks: await marks(), days: await days(), log: await log(), watch: await watch(), placement: await placement(), audio };
 }
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);

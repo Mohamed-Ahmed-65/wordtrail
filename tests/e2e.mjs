@@ -695,6 +695,52 @@ try {
   await app.run(`document.querySelector('.year [data-day="${EARLIER}"]').click()`);
   await until('from home to a day', () => app.run(`location.hash === '#history/${EARLIER}' && document.querySelectorAll('.videos li').length === 1`));
   ok('a day in the home page’s year opens its history', true);
+  // ---- levels ----
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'ar', appearance: 'light', tested: false, level: 'A2' } })`);
+  await app.scheme('light');
+  await app.run(`location.hash = '#home'`);
+  await until('invite', () => app.run(`!!document.querySelector('.invite a[href="#level/test"]')`));
+  ok('the home page asks for the level test until it is taken', true);
+  await app.run(`window.scrollTo(0, 0)`); await sleep(600); await app.shot('l-home.png');
+  await app.run(`document.querySelector('.invite a').click()`);
+  await until('test', () => app.run(`!!document.querySelector('.ask-word')`));
+  await sleep(500);
+  await app.shot('l-test.png');
+  // answer as someone who knows the words up to B1
+  let asked = 0;
+  while (await app.run(`!!document.querySelector('.ask-word')`)) {
+    const word = await app.run(`document.querySelector('.ask-word').textContent`);
+    await app.run(`(() => { const level = WT.subs.levelOf(${JSON.stringify(word)}); document.querySelector(level && level <= 3 ? '.test .yes' : '.test .no').click(); })()`);
+    asked++;
+    await until('next question', () => app.run(`document.querySelector('.ask-word')?.textContent !== ${JSON.stringify(word)}`));
+  }
+  await until('result', () => app.run(`document.querySelector('.test.result h1')?.textContent === 'B1'`));
+  ok('the test asks 50 words and finds the level', asked === 50);
+  await sleep(600);
+  await app.shot('l-result.png');
+  const kept = await app.run(`chrome.storage.local.get(['prefs', 'placement']).then((d) => [d.prefs.level, d.prefs.tested, d.placement.level].join())`);
+  ok('the result is kept and becomes the level', kept === 'B1,true,B1');
+  await app.run(`document.querySelector('.test.result a[href="#level"]').click()`);
+  await until('my level', () => app.run(`document.querySelectorAll('.nextlist li').length === 10 && document.querySelector('.upcoming h2').textContent.includes('B2')`));
+  ok('my level lists ten words of the next level with their meanings', await app.run(`[...document.querySelectorAll('.nextlist span')].filter((s) => s.textContent).length >= 5`));
+  await sleep(600);
+  await app.shot('l-level.png');
+  const first = await app.run(`document.querySelector('.nextlist li').dataset.word`);
+  await app.run(`document.querySelector('.nextlist li .btn').click()`);
+  await until('known', () => app.run(`document.querySelector('.nextlist li').dataset.word !== ${JSON.stringify(first)}`));
+  ok('“I know it” takes the word off the list', await app.run(`chrome.storage.local.get('marks').then((d) => d.marks[${JSON.stringify(first)}] === 'known')`));
+  const count = () => app.run(`chrome.storage.local.get('words').then((d) => d.words.length)`);
+  const listed = await app.run(`[...document.querySelectorAll('.nextlist li')].map((li) => li.dataset.word).join()`);
+  const had = await count();
+  await app.run(`document.querySelector('.upcoming .btn.primary').click()`);
+  await until('added', () => app.run(`document.querySelector('.upcoming .note')?.textContent.includes('10')`));
+  ok('the words added are the ones that were listed', await app.run(`chrome.storage.local.get('words').then((d) => d.words.slice(0, 10).map((w) => w.word).join())`) === listed);
+  ok('ten words go to review, with a meaning on each card', (await count()) === had + 10 && await app.run(`chrome.storage.local.get('words').then((d) => d.words.slice(0, 10).every((w) => !w.sentence && (w.card.definition || w.card.meaning)))`));
+  await app.run(`window.scrollTo(0, document.body.scrollHeight)`); await sleep(500); await app.shot('l-added.png');
+  await app.run(`document.querySelector('[data-target="C1"]').click()`);
+  await until('goal', () => app.run(`document.querySelectorAll('.ladder li').length === 5`));
+  ok('the goal level changes the road shown', true);
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { appearance: 'auto', target: 'B2' } })`);
   console.log('script errors and warnings:', errors.length ? errors : 'none');
 } catch (e) {
   console.log('FAILED:', e.message);

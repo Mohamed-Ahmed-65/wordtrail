@@ -3,12 +3,13 @@ import { PROVIDERS } from './providers.js';
 import * as store from './words.js';
 import { TYPES, RATINGS, STATE, queue, preview, summary, interval } from './scheduler.js';
 import { historyPage, heatmap } from './history.js';
+import { levelPage } from './level.js';
 
 const WT = globalThis.WT;
 const { el, send, t, subs, speak } = WT;
 const $main = document.getElementById('main');
 const $nav = document.getElementById('nav');
-const PAGES = ['home', 'review', 'history', 'words', 'writing', 'settings'];
+const PAGES = ['home', 'review', 'level', 'history', 'words', 'writing', 'settings'];
 
 let prefs = null;
 let page = 'home';
@@ -26,6 +27,7 @@ const units = () => ({ m: t('uM'), h: t('uH'), d: t('uD'), mo: t('uMo'), y: t('u
 async function loadPrefs() {
   prefs = (await send({ type: 'state' })).prefs;
   WT.setLang(prefs.uiLang);
+  subs.setLevel(prefs.level);
   WT.paint(prefs.theme);
   theme();
   document.documentElement.lang = WT.lang();
@@ -33,15 +35,15 @@ async function loadPrefs() {
 }
 
 const data = async () => {
-  const [words, log, marks, days, watch] = await Promise.all([store.words(), store.log(), store.marks(), store.days(), store.watch()]);
-  return { words, log, marks, days, watch, prefs };
+  const [words, log, marks, days, watch, placement] = await Promise.all([store.words(), store.log(), store.marks(), store.days(), store.watch(), store.placement()]);
+  return { words, log, marks, days, watch, placement, prefs };
 };
 
 function drawNav(due) {
   $nav.replaceChildren(
     el('a', { className: 'logo', href: '#home' }, WT.icon('trail'), 'WordTrail'),
     ...PAGES.map((name) => el('a', { href: `#${name}`, className: page === name ? 'on' : '' },
-      t(name === 'words' ? 'myWords' : name === 'writing' ? 'write' : name),
+      t(name === 'words' ? 'myWords' : name === 'writing' ? 'write' : name === 'level' ? 'myLevel' : name),
       name === 'review' && due ? el('b', { textContent: due }) : null)));
 }
 
@@ -82,6 +84,7 @@ async function home() {
       el('div', { className: 'row' },
         el('a', { className: 'btn big', href: '#history/today/card', textContent: t('todayCard') }),
         due ? el('a', { className: 'btn primary big', href: '#review', textContent: `${t('startReview')} (${due})` }) : el('p', { textContent: t('nothingDue') }))),
+    prefs.tested ? null : el('section', { className: 'panel invite' }, el('p', { textContent: t('inviteTest') }), el('a', { className: 'btn primary', href: '#level/test', textContent: t('takeTest') })),
     el('div', { className: 'tiles' },
       tile(due, t('dueNow'), 'gold'),
       tile(todayStats.reviewed || 0, `${t('review')} · ${t('today')}`),
@@ -186,7 +189,7 @@ function front({ entry, type }) {
       el('p', { className: 'sentence', dir: 'ltr' }, cloze(entry)),
       entry.translation && arabic() ? el('p', { className: 'muted', dir: 'auto', textContent: entry.translation }) : null];
   }
-  return [el('p', { className: 'ask', textContent: t('askMeaning') }),
+  return [el('p', { className: 'ask', textContent: t(entry.sentence ? 'askMeaning' : 'askWord') }),
     el('h3', { className: 'word', dir: 'ltr', textContent: entry.word }),
     entry.sentence ? el('p', { className: 'sentence', dir: 'ltr' }, highlight(entry)) : null];
 }
@@ -504,7 +507,7 @@ async function settings() {
     panel(t('studyPrefs'),
       field(t('helpLabel'), choose([['ar', 'عربي'], ['en', 'English']], prefs.help, async (v) => { await setPref({ help: v }); draw(); })),
       field(t('native'), choose([['ar', 'العربية'], ['fr', 'Français'], ['es', 'Español'], ['tr', 'Türkçe'], ['ur', 'اردو'], ['id', 'Indonesia'], ['fa', 'فارسی'], ['de', 'Deutsch'], ['zh-Hans', '中文']], prefs.native, (v) => setPref({ native: v }))),
-      field(t('level'), choose(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((l) => [l, l]), prefs.level, (v) => setPref({ level: v }))),
+      field(t('level'), choose(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((l) => [l, l]), prefs.level, (v) => setPref({ level: v, tested: true }))),
       field(t('trMode'), choose(['off', 'hover', 'always'].map((v) => [v, t(`tr_${v}`)]), prefs.translation, (v) => setPref({ translation: v }))),
       field(t('size'), choose([['s', 'S'], ['m', 'M'], ['l', 'L']], prefs.size, (v) => setPref({ size: v }))),
       field(t('modeLabel'), choose([['watch', t('modeWatch')], ['study', t('modeStudy')], ['play', t('modePlay')]], prefs.mode, (v) => setPref({ mode: v }))),
@@ -522,14 +525,17 @@ async function welcome() {
     el('h1', { textContent: t('welcome') }),
     el('ol', { className: 'steps' }, ['step1', 'step2', 'step3', 'step4'].map((k) => el('li', { textContent: t(k) }))),
     el('div', { className: 'row' },
-      el('a', { className: 'btn primary', href: 'https://www.youtube.com/', target: '_blank', rel: 'noopener', textContent: 'YouTube' }),
+      el('a', { className: 'btn primary', href: '#level/test', textContent: t('takeTest') }),
+      el('a', { className: 'btn', href: 'https://www.youtube.com/', target: '_blank', rel: 'noopener', textContent: 'YouTube' }),
       el('a', { className: 'btn', href: '#settings', textContent: t('settings') })))];
 }
 
 // ---- routing and live updates ----
 
 let address = []; // what follows the page name, like a day of the history
-const VIEWS = { home, review, history: async () => historyPage(await data(), address.splice(0)), words, writing, settings, welcome };
+// A change of level or goal has to reach the word helpers before the page is drawn again.
+const levelRedraw = async (reload) => { if (reload) await loadPrefs(); await draw(); };
+const VIEWS = { home, review, level: async () => levelPage(await data(), address, levelRedraw), history: async () => historyPage(await data(), address.splice(0)), words, writing, settings, welcome };
 
 // `fresh` draws play their entrances; a redraw because something changed underneath stays still.
 async function draw(fresh = false) {
@@ -561,7 +567,7 @@ chrome.storage.onChanged.addListener((changes) => {
   pending = setTimeout(async () => {
     if (changes.prefs) await loadPrefs();
     // Never redraw over something the learner is typing or answering.
-    if (page === 'home' || page === 'welcome' || page === 'history' || (page === 'words' && !document.getElementById('filter')?.matches(':focus'))) draw();
+    if (page === 'home' || page === 'welcome' || page === 'history' || page === 'level' || (page === 'words' && !document.getElementById('filter')?.matches(':focus'))) draw();
     else if (page === 'review' && !current?.busy && !changes.cache) {
       await draw();
     } else {

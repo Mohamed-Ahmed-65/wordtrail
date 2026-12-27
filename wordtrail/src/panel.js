@@ -24,6 +24,12 @@
   body.addEventListener('pointerleave', () => { hovering = false; });
   search.addEventListener('input', filter);
 
+  // How this video suits the learner's level. 95% known words is about where listening gets comfortable.
+  const fit = (percent) => {
+    const verdict = percent >= 95 ? 'good' : percent >= 90 ? 'stretch' : 'hard';
+    return el('p', { className: 'muted small fit', 'data-fit': verdict, textContent: `${t('follow', { n: percent })} ${t(`fit_${verdict}`)}` });
+  };
+
   function chrome_() {
     panel.dir = WT.dir();
     head.replaceChildren(
@@ -111,7 +117,7 @@
         }).catch(() => {});
       }));
     body.replaceChildren(
-      el('div', { className: 'pad' }, el('p', { className: 'muted small', textContent: t('follow', { n: subs.study(state.lines, state.marks).percent }) }), pick, picked, el('h3', { textContent: t('newWords', { n: words.length }) })),
+      el('div', { className: 'pad' }, fit(subs.study(state.lines, state.marks).percent), pick, picked, el('h3', { textContent: t('newWords', { n: words.length }) })),
       words.length ? el('ul', { className: 'vocab' }, words.slice(0, 150).map(item)) : el('p', { className: 'muted pad', textContent: t('noNew') }));
   }
 

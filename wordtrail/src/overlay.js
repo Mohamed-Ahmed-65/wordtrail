@@ -62,9 +62,11 @@
         const id = subs.normalize(word);
         const mark = state.marks[id];
         const name = i > 0 && /^\p{Lu}/u.test(word) && !/[.!?]$/.test(line.text.split(' ')[i - 1]);
-        if (mark === 'known' || name || word.length < 4 || (!mark && subs.isCommon(id))) continue;
+        if (mark === 'known' || name || word.length < 3 || (!mark && subs.isCommon(id))) continue;
         if (Object.keys(glosses).length && !glosses[id] && mark !== 'learning') continue;
-        found.push({ id, weight: (mark === 'learning' ? 100 : 0) + id.length });
+        // Your own words first, then the ones just above your level: the next step, not the hardest word.
+        const level = subs.levelOf(id);
+        found.push({ id, weight: (mark === 'learning' ? 1000 : 0) + (level ? 100 - level * 10 : 0) + Math.min(9, id.length) });
       }
     });
     return new Set(found.sort((a, b) => b.weight - a.weight).slice(0, 2).map((f) => f.id));
@@ -609,7 +611,7 @@
     const length = app.video()?.duration;
     let layer = player.querySelector('.wt-dots');
     if (!bar || !state.prefs.enabled || !Number.isFinite(length) || !state.lines.length) { layer?.remove(); dotsKey = ''; return; }
-    const key = `${state.videoId}|${state.lines.length}|${Object.keys(glosses).length}|${Object.keys(state.marks).length}`;
+    const key = `${state.videoId}|${state.lines.length}|${Object.keys(glosses).length}|${Object.keys(state.marks).length}|${state.prefs.level}`;
     if (key === dotsKey && layer?.parentNode === bar) return;
     dotsKey = key;
     layer?.remove();

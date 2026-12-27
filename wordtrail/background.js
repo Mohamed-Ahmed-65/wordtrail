@@ -4,7 +4,7 @@ import { queue } from './scheduler.js';
 
 const AI_DEFAULTS = { provider: 'anthropic', keys: {}, models: {}, customBase: '' };
 const PREF_DEFAULTS = {
-  uiLang: 'ar', native: 'ar', level: 'B1', enabled: true, translation: 'hover',
+  uiLang: 'ar', native: 'ar', level: 'A2', target: 'B2', tested: false, enabled: true, translation: 'hover',
   mode: 'watch', help: 'ar', autoHints: true, hoverPause: true, autoCaptions: true, size: 'm', panel: true, theme: 'sage', appearance: 'auto', goal: 10,
   newPerDay: 20, reviewsPerDay: 200, retention: 90, cloze: true, listening: true
 };
@@ -96,6 +96,7 @@ const handlers = {
     return {
       prefs: p, marks, saved: saved.map((w) => w.word.toLowerCase()), ai: isReady(s),
       silent: saved.filter((w) => !w.audio && w.sentence).map((w) => ({ word: w.word, sentence: w.sentence })), // still without the video's sound
+      bare: saved.filter((w) => !w.sentence && !w.chunk).map((w) => w.word), // from a level list, not yet met in a video
       streak: store.streak(all), today: all[store.today()] || {}, due: queue(saved, history, p).total
     };
   },
@@ -112,6 +113,8 @@ const handlers = {
 
   mark: changing(({ words, status }) => store.mark(words, status)),
   saveWord: changing((message) => store.saveWord(message)),
+  addWords: changing(({ entries }) => store.addWords(entries)),
+  giveContext: changing((message) => store.giveContext(message)),
   deleteWord: changing(({ word }) => store.deleteWord(word)),
   grade: changing(async ({ word, cardType, rating }) => store.grade({ word, type: cardType, rating, retention: (await prefs()).retention / 100 })),
   restore: changing(({ data }) => store.restore(data)),
@@ -149,6 +152,16 @@ const handlers = {
     const safe = /^[a-z]+(\/[a-z0-9-]+)*$/.test(page || '') ? page : 'home';
     await chrome.tabs.create({ url: chrome.runtime.getURL(`app.html#${safe}`) });
   }
+};
+
+// Meanings for level-list words that the bundled dictionary does not cover. No Arabic unless it is the chosen language.
+handlers.define = async ({ words }) => {
+  const data = parseJson(await run((language) =>
+    `Give the most common meaning of each of these English words.
+Words: ${clip((words || []).join(', '), 600)}
+` +
+    `Reply with only a JSON array: [{"word":"...","meaning":"short meaning in ${language}","definition":"very simple English"}]`), '[');
+  return (Array.isArray(data) ? data : []).filter((d) => typeof d?.word === 'string');
 };
 
 // The words worth learning from this video, chosen by the model from the new ones.
