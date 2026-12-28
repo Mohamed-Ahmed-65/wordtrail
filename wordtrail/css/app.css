@@ -237,20 +237,52 @@ main.history { max-width: 900px; }
 .others { margin-top: 14px; }
 
 .share-back { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .55); animation: fade .2s ease both; }
-.share { display: flex; gap: 22px; align-items: stretch; max-width: min(940px, 100%); max-height: calc(100vh - 40px); overflow: auto; background: var(--surface); border-radius: 28px; padding: 20px; box-shadow: 0 30px 80px rgba(0, 0, 0, .35); animation: pop .35s cubic-bezier(.16, 1, .3, 1) both; }
+.share { display: flex; gap: 20px; width: min(980px, 100%); height: min(820px, calc(100vh - 40px)); background: var(--surface); border-radius: 24px; padding: 20px; box-shadow: 0 30px 80px rgba(0, 0, 0, .35); animation: pop .35s cubic-bezier(.16, 1, .3, 1) both; }
 @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.96); } }
-.preview { display: grid; place-items: center; min-width: 0; }
-.preview canvas { display: block; max-width: min(460px, 100%); max-height: calc(100vh - 90px); width: auto; height: auto; border-radius: 18px; box-shadow: var(--shadow); }
-.controls { width: 320px; flex: none; display: flex; flex-direction: column; gap: 10px; }
+.preview { flex: 1; min-width: 0; min-height: 0; display: flex; overflow: auto; border-radius: 16px; background: var(--surface-2); padding: 16px; overscroll-behavior: contain; scrollbar-width: thin; }
+.preview canvas { display: block; flex: none; margin: auto; max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 12px; box-shadow: var(--shadow); }
+/* A long card keeps its width and is scrolled through. */
+.preview.long canvas { width: min(440px, 100%); max-height: none; margin: 0 auto; align-self: flex-start; }
+.controls { width: 340px; flex: none; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding-inline: 2px 6px; scrollbar-width: thin; }
+.controls > * { flex: none; }
+.controls .pair { display: flex; gap: 10px; flex-wrap: wrap; }
+.controls .pair .group { flex: 1; }
+.controls label.group { display: block; margin: 0; }
+.controls input[type="text"], .controls textarea { width: 100%; }
+.controls .cut { margin: -4px 0 0; padding: 8px 12px; border-radius: 12px; background: var(--gold-soft); color: var(--text); }
+.controls footer { position: sticky; bottom: 0; margin-top: auto; padding-top: 10px; background: var(--surface); }
+.controls footer .row { flex-wrap: nowrap; gap: 8px; }
+.controls footer .btn { flex: 1 1 auto; padding: 8px 10px; white-space: nowrap; }
+.controls footer .status:empty { display: none; }
+.sections { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sections > li { background: var(--surface-2); border-radius: 16px; padding: 4px 8px; }
+.sections > li.dragged { opacity: .45; }
+.sections .line { display: flex; align-items: center; gap: 4px; min-height: 36px; }
+.sections .grip { display: grid; place-items: center; width: 24px; height: 28px; color: var(--muted); cursor: grab; }
+.sections .grip .icon { width: 16px; height: 16px; }
+.sections .name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; border: 0; background: none; padding: 4px 0; font: inherit; font-weight: 600; color: var(--text); text-align: start; }
+.sections button.name { cursor: pointer; }
+.sections button.name::after { content: ""; align-self: center; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .22s cubic-bezier(.16, 1, .3, 1); }
+.sections button.name[aria-expanded="true"]::after { transform: rotate(225deg); }
+.sections .name small { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sections .ib { min-width: 28px; width: 28px; height: 28px; }
+.sections .ib .icon { width: 16px; height: 16px; transform: rotate(90deg); }
+.sections .ib:disabled { opacity: .25; cursor: default; }
+.sections li.off .name span { color: var(--muted); text-decoration: line-through; }
+.sections input.on { margin-inline-start: 4px; }
+.sections .items { list-style: none; margin: 2px 0 6px; padding: 0 8px 0 0; max-height: 180px; overflow: auto; }
+.sections .items label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 3px 0; font-size: 13px; cursor: pointer; }
+.sections .items span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.sections .items input[type="checkbox"] { appearance: auto; width: 16px; height: 16px; accent-color: var(--accent); }
+.sections .items input[type="checkbox"]::before { content: none; }
 .controls header { display: flex; justify-content: space-between; align-items: center; }
 .controls h2, .controls p { margin: 0; }
 .controls .group > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .controls label.check { margin: 0; align-items: center; }
-.controls .row { margin-top: auto; }
 
 /* A redraw because something changed underneath must not replay the entrances. */
 .calm main *, .calm main svg * { animation: none !important; }
-@media (max-width: 800px) { .share { flex-direction: column; } .controls { width: auto; } .thumb { width: 130px; } }
+@media (max-width: 800px) { .share { flex-direction: column; height: calc(100vh - 40px); overflow: auto; } .preview { flex: none; height: 55vh; } .controls { width: auto; overflow: visible; } .thumb { width: 130px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 
 /* ---- my level and the test ---- */

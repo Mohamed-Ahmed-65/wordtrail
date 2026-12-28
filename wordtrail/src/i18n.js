@@ -126,11 +126,21 @@
     // the day card
     cardTitle: ['كارت يومك', 'Your day card'], cardNote: ['دي بالظبط الصورة اللي هتتبعت. مفيش حاجة بتترفع لأي مكان.', 'This is exactly what gets shared. Nothing is uploaded anywhere.'],
     shape: ['المقاس', 'Size'], sh_post: ['بوست', 'Post'], sh_story: ['ستوري', 'Story'], sh_square: ['مربع', 'Square'],
-    showVideos: ['أسماء الفيديوهات', 'Video titles'], showWords: ['الكلمات', 'Words'],
+    sh_full: ['كامل', 'Full'], cardLang: ['لغة الكارت', 'Card language'],
+    density: ['المسافات', 'Spacing'], dn_comfy: ['مريح', 'Roomy'], dn_compact: ['مضغوط', 'Tight'],
+    cardName: ['عنوان الكارت', 'Card title'], cardNamePlace: ['مثلاً: يومي في الإنجليزي', 'For example: My day in English'],
+    myNote: ['ملاحظتي', 'My note'], cardNotePlace: ['النهارده اتعلمت…', 'Today I learnt…'],
+    sections: ['الأقسام', 'Sections'], sectionsHint: ['اسحب عشان ترتّب، ودوس على اسم القسم عشان تشيل حاجة بعينها.', 'Drag to reorder; press a name to leave out single things.'],
+    sec_day: ['ملخص اليوم', 'The day'], sec_watched: ['اتفرّجت على', 'I watched'], sec_words: ['كلمات اتعلمتها', 'Words I learnt'], sec_sentences: ['جمل حفظتها', 'Sentences I kept'],
+    sec_reviews: ['المراجعة', 'Review'], sec_tenses: ['الأزمنة', 'Tenses'], sec_week: ['آخر 7 أيام', 'Last 7 days'], sec_note: ['ملاحظتي', 'My note'],
+    moveUp: ['لفوق', 'Move up'], moveDown: ['لتحت', 'Move down'], imageFailed: ['الصورة أكبر من اللي المتصفح يقدر يعمله. جرّب «مضغوط» أو شيل حاجات.', 'The picture is too big for the browser. Try Tight, or leave some things out.'],
+    cardGoal: ['الهدف {n} د', 'Goal {n} min'], cardGoalDone: ['كمّلت هدف {n} د', '{n} min goal done'], cardCut: ['المقاس ده صغير على يومك. «كامل» بيعرض كل حاجة.', 'This size is too small for your day. Full shows everything.'], cardStreakLabel: ['يوم ورا بعض', 'days in a row'], cardThings: ['حاجات اتفرجت عليها', 'things watched'], cardThing1: ['حاجة اتفرجت عليها', 'thing watched'],
+    kind_video: ['يوتيوب', 'YouTube'], kind_film: ['أفلام', 'Films'], kind_series: ['مسلسلات', 'Series'],
+    cardRemembered: ['فاكرها', 'remembered'], cardRight: ['{r} من {n} صح', '{r} of {n} right'],
     saveImage: ['احفظ الصورة', 'Save image'], copyImage: ['انسخ الصورة', 'Copy image'], shareImage: ['شارك…', 'Share…'],
     imageSaved: ['اتحفظت في التنزيلات.', 'Saved to your downloads.'], imageCopied: ['اتنسخت. الزقها في أي مكان.', 'Copied. Paste it anywhere.'],
-    cardMinutes: ['دقيقة إنجليزي', 'minutes of English'], cardStreak: ['{n} يوم ورا بعض', '{n} day streak'], cardWeek: ['آخر 7 أيام', 'Last 7 days'],
-    cardVideos: ['اتفرّجت على', 'I watched'], cardWords: ['كلمات جديدة', 'New words'], cardMore: ['و{n} كمان', 'and {n} more'], cardFooter: ['بتعلّم إنجليزي من يوتيوب', 'Learning English from YouTube'],
+    cardMinutes: ['دقيقة إنجليزي', 'minutes of English'],
+    cardMore: ['و{n} كمان', 'and {n} more'], cardFooter: ['بتعلّم الإنجليزي من اللي بتفرج عليه', 'English, learnt from what I watch'],
 
     theme: ['الثيم', 'Theme'], appearance: ['المظهر', 'Appearance'],
     ap_auto: ['تلقائي', 'Auto'], ap_light: ['فاتح', 'Light'], ap_dark: ['غامق', 'Dark'],
@@ -240,9 +250,11 @@
   WT.setLang = (value) => { lang = value === 'en' ? 'en' : 'ar'; };
   WT.lang = () => lang;
   WT.dir = () => (lang === 'ar' ? 'rtl' : 'ltr');
-  WT.t = (key, vars = {}) => {
-    const text = strings[key]?.[lang === 'ar' ? 0 : 1] ?? key;
+  // The day card can be written in the other language than the pages.
+  WT.tIn = (language, key, vars = {}) => {
+    const text = strings[key]?.[language === 'ar' ? 0 : 1] ?? key;
     return text.replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? '');
   };
+  WT.t = (key, vars) => WT.tIn(lang, key, vars);
   WT.stringKeys = () => Object.keys(strings);
 })();

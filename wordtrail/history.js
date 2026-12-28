@@ -1,6 +1,7 @@
 // The history: a year at a glance, a week to move through, and what was watched on each day.
 import * as store from './words.js';
 import { openCard } from './card.js';
+import { minutesOf } from './card-data.js';
 import { habit, STAGES } from './habit.js';
 
 const WT = globalThis.WT;
@@ -41,7 +42,7 @@ const fromKey = (key) => {
 const isKey = (key) => /^\d{4}-\d\d-\d\d$/.test(key || '');
 // Weeks start on Saturday in Arabic and on Sunday in English.
 const startOfWeek = (date) => atNoon(date, -((date.getDay() - (WT.lang() === 'ar' ? 6 : 0) + 7) % 7));
-export const minutesOf = (seconds) => (seconds ? Math.max(1, Math.round(seconds / 60)) : 0);
+export { minutesOf };
 const videoOf = (word) => word.url?.match(/[?&]v=([\w-]+)/)?.[1] || '';
 
 // Everything known about one day.

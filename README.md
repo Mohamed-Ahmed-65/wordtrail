@@ -15,7 +15,7 @@ A Chrome extension for Arabic speakers learning English while they watch YouTube
 - Tense focus: pick up to two tenses; their verbs are marked as they are said, and now and then the video stops to ask what the speaker meant, then shows the form. Missed sentences go to review.
 - Films and series watched elsewhere: search, pick the film or the episodes, and their running time joins your day, with posters in the history. Series work with no key (TVmaze); films need a free key from TMDB or OMDb, entered on that page.
 - FSRS flashcards (the algorithm Anki uses), with backup and export.
-- History by day, a habit tracker and a shareable day card.
+- History by day, a habit tracker and a shareable day card: everything watched, learnt and reviewed that day on one picture, as long as the day or in post, story and square sizes. Choose the sections and their order, leave single things out, add a title and a note, and pick its language.
 - "Copy for Claude" everywhere: copies the word or sentence, its context and your level, ready to paste into the Claude app. No key needed.
 - AI help with your own API key. No accounts and no server of ours.
 

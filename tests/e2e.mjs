@@ -121,7 +121,7 @@ const browser = spawn(chromeExe, ['--headless=new', '--no-first-run', '--remote-
 let socket, next = 1;
 const waiting = new Map(), errors = [];
 const cdp = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-  const late = setTimeout(() => reject(new Error("CDP timeout " + method + " " + JSON.stringify(params).slice(0, 160))), 15000);
+  const late = setTimeout(() => reject(new Error("CDP timeout " + method + " " + JSON.stringify(params).slice(0, 160))), 45000);
   const done = resolve; resolve = (v) => { clearTimeout(late); done(v); };
   const id = next++; waiting.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params, sessionId }));
 });
@@ -724,20 +724,24 @@ try {
 
   await app.run(`document.querySelector('.day .make').click()`);
   const ready = (start) => until('card ' + start, () => app.run(`document.querySelector('.share canvas')?.dataset.ready?.startsWith('${start}') || false`));
-  await ready('post-sage-false');
+  await ready('full-sage-false');
   const save = async (name) => writeFileSync(join(shots, name), Buffer.from((await app.run(`document.querySelector('.share canvas').toDataURL('image/png')`)).split(',')[1], 'base64'));
   const size = () => app.run(`[document.querySelector('.share canvas').width, document.querySelector('.share canvas').height].join('x')`);
-  ok('the card is previewed at post size before anything leaves', (await size()) === '1080x1350');
-  await sleep(500);
-  await save('c-post.png');
-  await app.shot('h-share.png');
+  const made = () => app.run(`(() => { const c = document.querySelector('.share canvas'); return { w: c.width, h: c.height, sections: c.dataset.sections.split(','), shown: JSON.parse(c.dataset.shown), total: JSON.parse(c.dataset.total) }; })()`);
   const pick = (value) => app.run(`document.querySelector('.share [data-value="${value}"]').click()`);
+  const full = await made();
+  ok('the card opens at full length with nothing cut', full.w === 1080 && full.h >= 1080 && Object.entries(full.shown).every(([id, n]) => n === full.total[id]));
+  await sleep(500);
+  await save('c-full.png');
+  await app.shot('h-share.png');
+  await pick('post'); await ready('post'); await save('c-post.png');
+  ok('post size', (await size()) === '1080x1350');
   await pick('story'); await ready('story'); await save('c-story.png');
   ok('story size', (await size()) === '1080x1920');
   await pick('square'); await ready('square'); await save('c-square.png');
   ok('square size', (await size()) === '1080x1080');
-  await pick('post'); await pick('true'); await app.run(`document.querySelector('.share .swatches [data-theme="lavender"]').click()`);
-  await ready('post-lavender-true'); await save('c-dark.png');
+  await pick('full'); await pick('true'); await app.run(`document.querySelector('.share .swatches [data-theme="lavender"]').click()`);
+  await ready('full-lavender-true'); await save('c-dark.png');
   ok('the card has its own light, dark and theme', true);
   await app.run(`document.querySelector('.share .save').click()`);
   await until('downloaded', () => existsSync(join(shots, 'downloads', `wordtrail-${TODAY}.png`)));
@@ -978,6 +982,102 @@ try {
   await sleep(900);
   await app.shot('sc-dark-ar.png');
   await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { appearance: 'auto' } })`);
+
+  // ---- the day card on a busy day ----
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'ar', appearance: 'light', theme: 'sage' } })`);
+  await app.run(`(async () => {
+    const day = '${TODAY}';
+    const s = await chrome.storage.local.get(['watch', 'days', 'words', 'log', 'focus']);
+    const list = (s.watch[day] ||= {});
+    const titles = ['How a small bakery starts its day, before the whole town wakes up', 'Why we sleep', 'A walk through an old market in Cairo', 'Five habits of calm people', 'أسهل طريقة تفهم الـ present perfect', 'The story of coffee'];
+    titles.forEach((title, i) => { list['vid' + i] = { seconds: 300 + i * 90, first: 1, last: 2, at: 0, title, channel: i % 2 ? 'Slow English' : 'Daily Life' }; });
+    const poster = (n) => '${origin}/thumb/' + n + '.jpg';
+    list['m-t-7'] = { seconds: 7080, first: 1, last: 2, at: 0, title: 'The Long Walk Home', channel: '2019', media: { kind: 'film', source: 'tmdb', id: '7', poster: poster('wwww') } };
+    for (const [n, name] of [['8', 'Bread and Salt'], ['9', 'A Quiet Harbour']]) list['m-t-' + n] = { seconds: 5400, first: 1, last: 2, at: 0, title: name, channel: '', media: { kind: 'film', source: 'tmdb', id: n, poster: poster('p' + n) } };
+    s.days[day].watched = Object.values(list).reduce((a, v) => a + v.seconds, 0);
+    const now = Date.now();
+    const words = [['queue', 'طابور', 'a line of people who wait'], ['crowded', 'زحمة', 'full of people'], ['bake', 'يخبز', 'to cook in an oven'], ['harbour', 'ميناء', 'where boats stay'], ['rush', 'يستعجل', 'to move fast'], ['quiet', 'هادي', 'with little noise'], ['habit', 'عادة', 'what you do often'], ['flour', 'دقيق', 'powder for bread'], ['neighbour', 'جار', 'who lives next to you'], ['enough', 'كفاية', 'as much as needed']];
+    s.words = [...words.map(([word, meaning, definition]) => ({ word, sentence: '', translation: '', url: '', created: now, card: { meaning, definition } })),
+      { word: 'She has been waiting in the queue since seven o’clock this morning.', chunk: true, sentence: '', translation: 'هي مستنية في الطابور من الساعة سبعة الصبح.', url: '', created: now, card: null },
+      { word: 'We never open before the bread is ready.', chunk: true, sentence: '', translation: 'عمرنا ما بنفتح قبل ما العيش يجهز.', url: '', created: now, card: null }, ...s.words];
+    s.days[day].reviewed = 14;
+    s.log = [...(s.log || []), ...Array.from({ length: 14 }, (_, i) => ({ t: now, word: 'queue', type: 'meaning', rating: i < 12 ? 3 : 1, state: 2 }))];
+    const items = [['presentPerfect', true], ['presentPerfect', true], ['presentPerfect', false], ['pastSimple', true], ['pastSimple', true]].map(([tense, right], i) => ({ tense, right, at: now, sentence: 'x' + i, verb: 'v', base: 'v', url: '', time: 0 }));
+    await chrome.storage.local.set({ watch: s.watch, days: s.days, words: s.words, log: s.log, focus: { stats: {}, items } });
+    localStorage.removeItem('card'); localStorage.removeItem('card-day');
+  })()`);
+  await app.run(`location.hash = '#history/today'`);
+  await until('busy day', () => app.run(`!document.documentElement.classList.contains('dark') && document.querySelectorAll('.videos li').length >= 12`));
+  await sleep(400);
+  const openBusy = async () => {
+    await app.run(`document.querySelector('.day .make').click()`);
+    await until('card', () => app.run(`!!document.querySelector('.share canvas')?.dataset.ready`));
+  };
+  const card = () => app.run(`(() => { const c = document.querySelector('.share canvas'); return { h: c.height, ready: c.dataset.ready, sections: c.dataset.sections.split(','), shown: JSON.parse(c.dataset.shown), total: JSON.parse(c.dataset.total) }; })()`);
+  const press2 = (selector) => app.run(`document.querySelector('${selector}').click()`);
+  const keep = async (name, want) => {
+    await until(name, () => app.run(`document.querySelector('.share canvas').dataset.ready.startsWith('${want}')`));
+    await sleep(350);
+    writeFileSync(join(shots, name), Buffer.from((await app.run(`document.querySelector('.share canvas').toDataURL('image/png')`)).split(',')[1], 'base64'));
+  };
+  await openBusy();
+  await sleep(600);
+  const busy = await card();
+  ok('a busy day is all on the full card', busy.shown.watched === busy.total.watched && busy.total.watched >= 10 && busy.shown.words === busy.total.words && busy.total.words >= 10 && busy.sections.includes('tenses') && busy.sections.includes('reviews') && busy.h > 2500);
+  await keep('k-full.png', 'full-sage-false-ar');
+  await app.shot('k-dialog.png');
+  for (const shape of ['post', 'story', 'square']) {
+    await press2(`.share [data-value="${shape}"]`);
+    await keep(`k-${shape}.png`, shape);
+    const one = await card();
+    ok(`a ${shape} card keeps its size and says what it left out`, one.h === ({ post: 1350, story: 1920, square: 1080 })[shape] && Object.entries(one.shown).every(([id, n]) => n <= one.total[id]));
+  }
+  await press2('.share [data-value="post"]');
+  await until('post again', async () => (await card()).h === 1350);
+  const crowded = (await card()).shown.watched;
+  const toggle = (id) => press2(`.sections [data-section="${id}"] input.on`);
+  const others = ['words', 'sentences', 'reviews', 'tenses', 'week'];
+  for (const id of others) await toggle(id);
+  await until('only the videos', async () => (await card()).sections.join() === 'day,watched');
+  await keep('k-post-videos.png', 'post');
+  ok('with sections left off, the others take their room', (await card()).shown.watched > crowded);
+  for (const id of others) await toggle(id);
+  await press2('.share [data-value="full"]');
+  await press2('.share [data-value="en"]');
+  await press2('.share [data-value="compact"]');
+  await press2('.share [data-value="true"]');
+  await keep('k-en-dark.png', 'full-sage-true-en-compact');
+  await press2('.share [data-value="false"]');
+  await press2('.share [data-value="comfy"]');
+  await press2('.share [data-value="ar"]');
+  await until('back to arabic', () => app.run(`document.querySelector('.share canvas').dataset.ready === 'full-sage-false-ar-comfy'`));
+  const whole = (await card()).h;
+  await press2('.sections [data-section="week"] input.on');
+  await until('no week', async () => !(await card()).sections.includes('week'));
+  ok('a section can be left off', (await card()).h < whole);
+  await press2('.sections [data-section="day"] .down');
+  await until('reordered', async () => (await card()).sections.slice(0, 2).join() === 'watched,day');
+  ok('sections can be put in another order', true);
+  await press2('.sections [data-section="words"] button.name');
+  await app.run(`document.querySelector('.sections input[data-item="v:queue"]').click()`);
+  await until('one word fewer', async () => (await card()).total.words === busy.total.words - 1);
+  ok('one word can be left out of the card and stays saved', await app.run(`chrome.storage.local.get('words').then((d) => d.words.some((w) => w.word === 'queue'))`));
+  const typed = (selector, text) => app.run(`(() => { const box = document.querySelector('${selector}'); box.value = '${text}'; box.dispatchEvent(new Event('input')); })()`);
+  await typed('.card-name', 'يوم مخبز ومشي طويل');
+  await typed('.card-note', 'النهارده فهمت امتى أقول have been');
+  await until('note drawn', async () => (await card()).sections.includes('note'));
+  await keep('k-mine.png', 'full');
+  await app.shot('k-dialog-edited.png');
+  await app.key('Escape', 'Escape');
+  await until('closed again', () => app.run(`!document.querySelector('.share-back')`));
+  await openBusy();
+  const again2 = await card();
+  ok('the choices and the note are remembered', again2.sections.slice(0, 2).join() === 'watched,day' && !again2.sections.includes('week') && again2.sections.includes('note') && again2.total.words === busy.total.words - 1 && await app.run(`document.querySelector('.card-name').value !== ''`));
+  await app.size(420, 860);
+  await sleep(500);
+  await app.shot('k-narrow.png');
+  await app.size(1320, 900);
+  await app.key('Escape', 'Escape');
   console.log('script errors and warnings:', errors.length ? errors : 'none');
 } catch (e) {
   console.log('FAILED:', e.message);

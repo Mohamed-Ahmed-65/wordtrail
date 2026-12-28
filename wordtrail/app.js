@@ -38,8 +38,8 @@ async function loadPrefs() {
 }
 
 const data = async () => {
-  const [words, log, marks, days, watch, placement] = await Promise.all([store.words(), store.log(), store.marks(), store.days(), store.watch(), store.placement()]);
-  return { words, log, marks, days, watch, placement, prefs };
+  const [words, log, marks, days, watch, placement, focus] = await Promise.all([store.words(), store.log(), store.marks(), store.days(), store.watch(), store.placement(), store.focus()]);
+  return { words, log, marks, days, watch, placement, focus, prefs };
 };
 
 function drawNav(due) {
@@ -599,10 +599,12 @@ dark.addEventListener('change', theme);
 theme();
 
 let pending = null;
+let prefsMoved = false; // a second change within the wait must not lose the first one's news
 chrome.storage.onChanged.addListener((changes) => {
+  prefsMoved ||= Boolean(changes.prefs);
   clearTimeout(pending);
   pending = setTimeout(async () => {
-    if (changes.prefs) await loadPrefs();
+    if (prefsMoved) { prefsMoved = false; await loadPrefs(); }
     // Never redraw over something the learner is typing or answering.
     if (page === 'home' || page === 'welcome' || page === 'history' || page === 'level' || (page === 'words' && !document.getElementById('filter')?.matches(':focus'))) draw();
     else if (page === 'review' && !current?.busy && !changes.cache) {

@@ -51,7 +51,9 @@ Material 3 shapes: pill buttons, segmented buttons in place of short dropdowns, 
 
 ## History, habit and the day card
 
-The history page reads top to bottom: the habit (today's ring, strength, stage, 90-day curve), the year, the week, then one day with its videos and their thumbnails. Gold marks a goal that was reached. Entrances play when the page is opened, never on a live redraw. The day card is drawn on a canvas in the chosen theme, previewed exactly as it will be shared, in post, story and square.
+The history page reads top to bottom: the habit (today's ring, strength, stage, 90-day curve), the year, the week, then one day with its videos and their thumbnails. Gold marks a goal that was reached. Entrances play when the page is opened, never on a live redraw. 
+
+The day card is a report of one day drawn on a canvas in the chosen theme, previewed exactly as it will be shared. Width 1080; four sizes of text; sections parted by a hairline, never boxes inside boxes (only one's own note sits on a tint). Posters stand in a shelf, videos in rows, words in two columns. `Full` is as long as the day and drops nothing; post, story and square keep their size, give every section a line first and say how much more there is.
 
 ## Films and series
 
