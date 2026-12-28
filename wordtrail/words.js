@@ -193,6 +193,8 @@ export const setCard = (word, card) => inTurn(async () => {
 });
 
 // The video's own sound for a card, kept apart from the word list so that the list stays small.
+// AUDIO marks how it was recorded: an older one still plays, and is replaced when its sentence is next heard.
+export const AUDIO = 2;
 const soundKey = (word) => `audio:${String(word).toLowerCase()}`;
 const goodAudio = (audio) => typeof audio === 'string' && /^data:audio\/webm[;,]/.test(audio) && audio.length < 1500000;
 const seconds = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
@@ -203,7 +205,7 @@ export const saveAudio = (word, { audio, from, to }) => inTurn(async () => {
   const list = await words();
   const entry = list.find((w) => same(w.word, word));
   if (!entry || !goodAudio(audio)) return;
-  entry.audio = true;
+  entry.audio = AUDIO;
   await chrome.storage.local.set({ words: list, [soundKey(word)]: { audio, from: seconds(from), to: seconds(to) } });
 });
 
@@ -256,7 +258,7 @@ export const restore = (data) => inTurn(async () => {
   for (const entry of added) {
     const clip = data.audio && Object.hasOwn(data.audio, entry.word) ? data.audio[entry.word] : null;
     if (!goodAudio(clip?.audio)) continue;
-    entry.audio = true;
+    entry.audio = data.words.find((w) => w?.word === entry.word).audio === AUDIO ? AUDIO : true;
     sounds[soundKey(entry.word)] = { audio: clip.audio, from: seconds(clip.from), to: seconds(clip.to) };
   }
   const known = Object.fromEntries(Object.entries(data.marks || {}).filter(([, v]) => v === 'known' || v === 'learning'));

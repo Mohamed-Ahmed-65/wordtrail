@@ -96,7 +96,7 @@ const handlers = {
     const [saved, marks, all, history, p, met] = await Promise.all([store.words(), store.marks(), store.days(), store.log(), prefs(), store.focus()]);
     return {
       prefs: p, marks, saved: saved.map((w) => w.word.toLowerCase()), ai: isReady(s),
-      silent: saved.filter((w) => !w.audio && w.sentence).map((w) => ({ word: w.word, sentence: w.sentence })), // still without the video's sound
+      silent: saved.filter((w) => w.audio !== store.AUDIO && w.sentence).map((w) => ({ word: w.word, sentence: w.sentence })), // still without the video's sound, or with an old recording of it
       bare: saved.filter((w) => !w.sentence && !w.chunk).map((w) => w.word), // from a level list, not yet met in a video
       streak: store.streak(all), today: all[store.today()] || {}, due: queue(saved, history, p).total,
       focus: { right: Object.fromEntries(Object.entries(met.stats).map(([name, n]) => [name, n.right])), seen: met.items.map((item) => item.sentence) }

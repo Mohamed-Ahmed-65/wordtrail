@@ -23,6 +23,9 @@
   let watched = 0;
   let counting = null; // the video those seconds belong to, for the history
   let details = null; // its name and channel, as the player gives them
+  let english = ''; // the video the player says has English captions
+  let inEnglish = false; // the seconds in hand are of an English video, so they may be written down
+  let asked = 0; // when the player was last asked about them
   let lastTick = performance.now();
 
   const videoId = () => (location.pathname === '/watch'
@@ -40,8 +43,10 @@
 
   const pageTitle = () => document.title.replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/, '');
 
-  // Sends the seconds watched so far, with the video they were spent on.
+  // Sends the seconds watched so far, with the video they were spent on. Until the video is known to be in
+  // English they are only held: that answer often comes some seconds after it starts.
   function flushWatched() {
+    if (!inEnglish) return;
     if (watched >= 1 && counting) send({ type: 'watched', seconds: watched, ...counting }).catch(() => {});
     watched = 0;
   }
@@ -50,6 +55,9 @@
   function reset(id) {
     flushWatched();
     counting = null;
+    watched = 0;
+    inEnglish = false;
+    asked = 0;
     stopClip();
     stopLoop();
     Object.assign(state, { videoId: id, lines: [], source: '', status: 'waiting', index: -1, hideText: false, sheet: false, blank: -1, quiz: -1 });
@@ -165,6 +173,7 @@
     if (event.data?.source === 'wordtrail-captions') onCaptions(event.data);
     if (event.data?.source === 'wordtrail-tracks' && event.data.video === state.videoId) {
       details = { video: event.data.video, title: String(event.data.title || ''), channel: String(event.data.channel || '') };
+      if (event.data.tracks?.some((t) => String(t.lang).startsWith('en'))) english = event.data.video;
       answerTracks?.(event.data.tracks || []);
     }
   });
@@ -228,14 +237,16 @@
       if (!tracks.length) return null;
       const tape = new MediaRecorder(new MediaStream(tracks), { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 32000 });
       const chunks = [];
+      let from = null; // where the video was when the sound really began: a recorder takes a moment to start
       tape.ondataavailable = (event) => chunks.push(event.data);
+      tape.onstart = () => { from = v.currentTime; };
       return {
         start: () => { if (tape.state === 'inactive') tape.start(); },
-        // The sound as a data address, or '' when it was cut short.
+        // { audio: the sound as a data address, from: the video time it starts at }, or null when it was cut short.
         finish: (keep) => new Promise((resolve) => {
           const done = async () => {
             tracks.forEach((track) => track.stop());
-            resolve(keep && chunks.length ? await dataUrl(new Blob(chunks, { type: 'audio/webm' })) : '');
+            resolve(keep && chunks.length && from !== null ? { audio: await dataUrl(new Blob(chunks, { type: 'audio/webm' })), from } : null);
           };
           if (tape.state === 'inactive') done();
           else { tape.onstop = done; tape.stop(); }
@@ -252,7 +263,7 @@
     stopClip();
     const v = video();
     const tape = v && recorder(v);
-    if (!tape) return Promise.resolve('');
+    if (!tape) return Promise.resolve(null);
     const resume = !v.paused;
     return new Promise((done) => {
       const begin = () => tape.start();
@@ -260,22 +271,22 @@
       if (!playClip(start, end, 1)) {
         v.removeEventListener('seeked', begin);
         tape.finish(false);
-        return done('');
+        return done(null);
       }
       Object.assign(segment, { tape, done, resume });
       emit('clip');
     });
   }
 
-  let passing = null; // { line, tape, start }: a sentence being recorded as it goes by
+  let passing = null; // { line, tape, start, end }: a sentence being recorded as it goes by
   function stopPassing(keep) {
     const p = passing;
     passing = null;
-    p?.tape.finish(keep).then(async (audio) => {
-      if (!audio) return;
+    p?.tape.finish(keep).then(async (clip) => {
+      if (!clip) return;
       for (const item of state.silent.filter((s) => s.sentence === p.line.text)) {
         const part = partIn(p.line, item.word);
-        await send({ type: 'saveAudio', word: item.word, audio, from: part.start - p.start, to: part.end - p.start });
+        await send({ type: 'saveAudio', word: item.word, audio: clip.audio, from: Math.max(0, part.start - clip.from), to: part.end - clip.from });
       }
       refresh();
     }).catch((e) => console.warn('WordTrail sound', e));
@@ -294,8 +305,9 @@
   function overhear(v, time) {
     const normal = !v.muted && v.volume > 0 && v.playbackRate === 1;
     if (passing) {
-      const done = time >= passing.line.end + 0.1 || (v.paused && time >= passing.line.end - 0.2);
-      const broken = !normal || (v.paused && !done) || time < passing.start - 0.2 || time > passing.line.end + 1.5;
+      const end = passing.end;
+      const done = time >= end + 0.1 || (v.paused && time >= end - 0.2);
+      const broken = !normal || (v.paused && !done) || time < passing.start - 0.2 || time > end + 1.5;
       if (done || broken) stopPassing(done && !broken);
       return;
     }
@@ -304,7 +316,9 @@
     const tape = line && recorder(v);
     if (!tape) return;
     tape.start();
-    passing = { line, tape, start: time };
+    // A saved word can be said a little after its caption has gone: record until it has been.
+    const end = Math.max(line.end, ...state.silent.filter((s) => s.sentence === line.text).map((s) => partIn(line, s.word).end));
+    passing = { line, tape, start: time, end };
   }
 
   // Ends a one-off stretch. One that was only borrowing the player puts it back as it found it.
@@ -468,7 +482,10 @@
     if (state.source !== 'track' && age > 6000) readScreen(time);
     if (!state.lines.length && age > 14000 && state.status === 'waiting') { state.status = 'none'; emit('status'); }
 
-    if (playing() && state.lines.length) {
+    // Having English captions is enough, whether or not they are switched on or have arrived.
+    inEnglish ||= state.lines.length > 0 || english === id;
+    if (playing()) {
+      if (!inEnglish && age > 3000 && age < 60000 && now - asked > 3000) { asked = now; window.postMessage({ source: 'wordtrail-ask' }, location.origin); }
       const known = details?.video === id ? details : null;
       counting = { video: id, title: known?.title || pageTitle(), channel: known?.channel || '', at: Math.floor(time) };
       watched += elapsed;

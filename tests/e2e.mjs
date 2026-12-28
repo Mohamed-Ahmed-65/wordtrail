@@ -20,9 +20,9 @@ const PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#fff;display
 <video style="width:100%;height:100%"></video><div class="ytp-chrome-bottom" style="position:absolute;left:12px;right:12px;bottom:0;height:48px;z-index:59;color:#fff"><div class="ytp-progress-bar" style="position:absolute;left:0;right:0;top:-4px;height:4px;background:#8886"></div><button class="ytp-subtitles-button" aria-pressed="false" style="margin-top:14px">CC</button><div class="ytp-right-controls" style="float:right;height:48px"></div></div></div></div>
 <div id="secondary" style="width:400px"><div id="secondary-inner"></div></div>
 <script>
-const rate=8000,n=rate*60,b=new ArrayBuffer(44+n),v=new DataView(b),t=(o,x)=>[...x].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));t(0,"RIFF");v.setUint32(4,36+n,true);t(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate,true);v.setUint16(32,1,true);v.setUint16(34,8,true);t(36,"data");v.setUint32(40,n,true);new Uint8Array(b,44).forEach((_,i,u)=>u[i]=128+50*Math.sin(i*0.35));
+const rate=8000,n=rate*60,b=new ArrayBuffer(44+n),v=new DataView(b),t=(o,x)=>[...x].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));t(0,"RIFF");v.setUint32(4,36+n,true);t(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate,true);v.setUint16(32,1,true);v.setUint16(34,8,true);t(36,"data");v.setUint32(40,n,true);new Uint8Array(b,44).forEach((_,i,u)=>{const s=i/rate;u[i]=128+50*Math.sin(2*Math.PI*(300*s+25*s*s))});
 document.querySelector("video").src=URL.createObjectURL(new Blob([b],{type:"audio/wav"}));
-document.querySelector("#movie_player").getPlayerResponse=()=>({videoDetails:{videoId:"abc",title:"How a small bakery starts its day, before the whole town wakes up",author:"Slow English"},captions:{playerCaptionsTracklistRenderer:{captionTracks:[{languageCode:"ar"},{languageCode:"en"},{languageCode:"en",kind:"asr"}]}}});
+document.querySelector("#movie_player").getPlayerResponse=()=>({videoDetails:{videoId:new URLSearchParams(location.search).get("v"),title:"How a small bakery starts its day, before the whole town wakes up",author:"Slow English"},captions:{playerCaptionsTracklistRenderer:{captionTracks:new URLSearchParams(location.search).get("v")==="arabic"?[{languageCode:"ar"}]:[{languageCode:"ar"},{languageCode:"en"},{languageCode:"en",kind:"asr"}]}}});
 const cc=document.querySelector(".ytp-subtitles-button");cc.onclick=()=>{const on=cc.getAttribute("aria-pressed")!=="true";cc.setAttribute("aria-pressed",on);if(on){const x=new XMLHttpRequest();x.open("GET","/api/timedtext?v=abc&lang=en&fmt=json3");x.send();}};
 </script>`;
 const AUTO = JSON.stringify({ events: EN.map(([at, text]) => ({ tStartMs: at * 1000, dDurationMs: 3500, segs: text.replace(/\./g, '').toLowerCase().split(' ').map((w, i) => ({ utf8: (i ? ' ' : '') + w, tOffsetMs: i * 500 })) })) });
@@ -164,6 +164,20 @@ async function open(url) {
   return { run, shot, key, front, scheme, mouse, hover, size };
 }
 
+// Which moment of the video is in the middle of the part a saved card plays, read from its pitch.
+const heardAt = (where, word) => where.run(`(async () => {
+  const clip = (await chrome.storage.local.get('audio:${word}'))['audio:${word}'];
+  const sound = await new AudioContext().decodeAudioData(await (await fetch(clip.audio)).arrayBuffer());
+  const x = sound.getChannelData(0), rate = sound.sampleRate, middle = (clip.from + clip.to) / 2;
+  const rises = [];
+  for (let i = Math.max(1, Math.round((middle - 0.1) * rate)); i < Math.min(x.length, Math.round((middle + 0.1) * rate)); i++) {
+    if (x[i - 1] < 0 && x[i] >= 0) rises.push(i - x[i] / (x[i] - x[i - 1]));
+  }
+  if (rises.length < 10) return -1; // nothing there to hear
+  const pitch = ((rises.length - 1) * rate) / (rises.at(-1) - rises[0]);
+  return Math.round(((pitch - 300) / 50) * 100) / 100;
+})()`);
+
 console.log("starting");
 try {
   const portFile = join(profile, 'DevToolsActivePort');
@@ -280,6 +294,9 @@ try {
   const clip = await until('sound stored', () => stored('bakery'));
   console.log('stored sound:', JSON.stringify(clip));
   ok('the card keeps the sound, with the word marked inside it', clip.type.startsWith('data:audio/webm') && clip.size > 2000 && clip.to > clip.from && clip.from > 0.5);
+  const bakery = await heardAt(app, 'bakery');
+  console.log('bakery: the clip plays video time', bakery);
+  ok('the part a card plays is the word itself, not something before or after it', Math.abs(bakery - 3.25) < 0.1);
   await until('resumed', () => video('return !v.paused'));
   ok('Escape closes the card and the video carries on after recording', await page.run(`${O}.querySelector('.taping').hidden`));
   await pref('عربي');
@@ -456,6 +473,18 @@ try {
   const later = await until('overheard', () => app.run(`chrome.storage.local.get('audio:sunrise').then((d) => d['audio:sunrise'] ? [d['audio:sunrise'].from, d['audio:sunrise'].to] : null)`));
   console.log('overheard word at:', JSON.stringify(later.map((x) => Math.round(x * 100) / 100)));
   ok('a word saved without sound gets it when its sentence plays by, with no jump back', await video('return v.currentTime > 12 && !v.paused'));
+  const sunrise = await heardAt(app, 'sunrise');
+  console.log('sunrise: the clip plays video time', sunrise);
+  ok('and the part it plays is that word', Math.abs(sunrise - 11.585) < 0.1);
+  // a recording made the old way is made again the next time its sentence plays
+  await app.run(`chrome.storage.local.get('words').then((d) => chrome.storage.local.set({ words: d.words.map((w) => (w.word === 'bakery' ? { ...w, audio: true } : w)) }))`);
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: {} })`);
+  await sleep(600);
+  await video('v.currentTime = 0.4; await v.play();');
+  await until('recorded again', () => app.run(`chrome.storage.local.get('words').then((d) => d.words.find((w) => w.word === 'bakery').audio === 2)`));
+  const redone = await heardAt(app, 'bakery');
+  console.log('bakery recorded again: the clip plays video time', redone);
+  ok('an old recording is replaced the next time its sentence plays', Math.abs(redone - 3.25) < 0.1);
   await video('v.pause();');
   await app.front();
   await app.run(`location.hash = '#words'`);
@@ -1078,6 +1107,20 @@ try {
   await app.shot('k-narrow.png');
   await app.size(1320, 900);
   await app.key('Escape', 'Escape');
+  // time on an English video counts even when its captions never arrive; a video with no English does not
+  const secondsOn = (id) => app.run(`chrome.storage.local.get('watch').then((d) => d.watch?.['${TODAY}']?.['${id}']?.seconds || 0)`);
+  for (const id of ['nocaptions', 'arabic']) {
+    const other = await open(origin + '/watch?v=' + id);
+    await other.front();
+    await until('player ' + id, () => other.run(`!!document.querySelector('video').duration`));
+    await other.run(`document.querySelector('video').play()`);
+    await sleep(14000);
+    await other.run(`document.querySelector('video').pause()`);
+  }
+  const counted = await secondsOn('nocaptions');
+  console.log('counted without captions:', counted);
+  ok('an English video counts its time even when the captions never arrive', counted >= 10);
+  ok('a video with no English captions is not counted', await secondsOn('arabic') === 0);
   console.log('script errors and warnings:', errors.length ? errors : 'none');
 } catch (e) {
   console.log('FAILED:', e.message);

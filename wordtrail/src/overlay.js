@@ -311,11 +311,12 @@
   // Records the sentence (or the part itself) and keeps it with the card, so review sounds like the video.
   async function keepSound(id, range, part) {
     if (state.source !== 'track') return;
-    const start = Math.max(0, range.a - 0.1);
-    const audio = await app.capture(start, range.b + 0.15);
-    if (!audio) return;
     const piece = part || { start: range.a, end: range.b };
-    await app.change({ type: 'saveAudio', word: id, audio, from: Math.max(0, piece.start - start), to: piece.end - start }).catch((e) => console.warn(e));
+    // A caption is not always shown exactly while it is said, so the word's own time counts too. The room on
+    // both sides is for the player, which does not start or stop to the split second.
+    const clip = await app.capture(Math.max(0, Math.min(range.a, piece.start) - 0.6), Math.max(range.b, piece.end) + 0.4);
+    if (!clip) return;
+    await app.change({ type: 'saveAudio', word: id, audio: clip.audio, from: Math.max(0, piece.start - clip.from), to: piece.end - clip.from }).catch((e) => console.warn(e));
   }
 
   // A chunk: a sentence or a phrase kept whole, reviewed with its own cards.
