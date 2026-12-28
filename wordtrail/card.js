@@ -18,10 +18,10 @@ function palette([h, hint], dark) {
 }
 
 const pictures = new Map(); // video id -> picture, or null when it cannot be had
-async function picture(id) {
+async function picture({ id, poster }) {
   if (!pictures.has(id)) {
     pictures.set(id, null);
-    for (const source of thumbs(id)) {
+    for (const source of poster === undefined ? thumbs(id) : [poster].filter(Boolean)) {
       try {
         const response = await fetch(source);
         if (!response.ok) continue;
@@ -36,7 +36,7 @@ async function picture(id) {
 // ---- drawing ----
 
 export async function drawCard(canvas, info, options, shift = 0) {
-  const images = options.showVideos ? await Promise.all(info.videos.slice(0, 5).map((v) => picture(v.id))) : [];
+  const images = options.showVideos ? await Promise.all(info.videos.slice(0, 5).map(picture)) : [];
   const [W, H] = SHAPES[options.shape] || SHAPES.post;
   canvas.width = W;
   canvas.height = H;
@@ -221,7 +221,11 @@ export async function drawCard(canvas, info, options, shift = 0) {
       ctx.clip();
       ctx.fillStyle = c.soft;
       ctx.fillRect(x, y + 12, imageWidth, imageHeight);
-      if (images[i]) ctx.drawImage(images[i], x, y + 12, imageWidth, imageHeight);
+      if (images[i]) {
+        // A video picture fills its frame; a poster is shown whole. Neither is stretched.
+        const scale = (video.poster === undefined ? Math.max : Math.min)(imageWidth / images[i].width, imageHeight / images[i].height);
+        ctx.drawImage(images[i], x + (imageWidth - images[i].width * scale) / 2, y + 12 + (imageHeight - images[i].height * scale) / 2, images[i].width * scale, images[i].height * scale);
+      }
       ctx.restore();
       const from = imageWidth + 34;
       const room = inner - from - 24;
@@ -259,7 +263,7 @@ export function cardInfo(day, data) {
     key: day.key,
     dateText: dateText(day.date, { weekday: 'long', day: 'numeric', month: 'long' }),
     minutes: minutesOf(day.seconds),
-    videos: [...day.videos].sort((a, b) => b.seconds - a.seconds).map((v) => ({ id: v.id, title: v.title, minutes: minutesOf(v.seconds) })),
+    videos: [...day.videos].sort((a, b) => b.seconds - a.seconds).map((v) => ({ id: v.id, title: v.media ? [v.title, v.channel].filter(Boolean).join(' · ') : v.title, minutes: minutesOf(v.seconds), ...(v.media ? { poster: v.media.poster } : {}) })),
     words: day.saved.filter((w) => !w.chunk).map((w) => w.word),
     saved: day.saved.length, // words and whole sentences
     reviews: day.reviewed,

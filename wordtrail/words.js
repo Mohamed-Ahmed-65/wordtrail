@@ -56,8 +56,36 @@ export const count = (field, amount) => inTurn(() => addToDay(field, amount));
 
 // The history: { '2026-12-27': { videoId: { title, channel, seconds, first, last, at } } }
 export const watch = () => read('watch', {});
-const videoIdOk = (id) => typeof id === 'string' && /^[\w-]{1,20}$/.test(id);
+const videoIdOk = (id) => typeof id === 'string' && /^[\w-]{1,40}$/.test(id);
 const short = (value, length) => (typeof value === 'string' ? value.slice(0, length) : '');
+
+// ---- films and series the learner adds by hand: kept in the history beside the videos ----
+
+const POSTERS = ['https://image.tmdb.org/', 'https://static.tvmaze.com/', 'https://m.media-amazon.com/'];
+const count999 = (value) => (Number.isInteger(value) && value >= 0 && value < 100000 ? value : 0);
+function mediaOf(m) {
+  if (!m || !['tmdb', 'tvmaze', 'omdb'].includes(m.source) || !['film', 'episode'].includes(m.kind) || !/^\w{1,16}$/.test(m.id)) return null;
+  const poster = POSTERS.some((host) => String(m.poster).startsWith(host)) ? String(m.poster) : '';
+  return { kind: m.kind, source: m.source, id: String(m.id), poster, ...(m.kind === 'episode' ? { season: count999(m.season), episode: count999(m.episode) } : {}) };
+}
+
+// `items` are { key, title, channel, minutes, media }. Adding one again on the same day replaces its time.
+export const addScreen = ({ date, items }) => inTurn(async () => {
+  if (!/^\d{4}-\d\d-\d\d$/.test(date) || date > today()) throw new Error('A day in the past or today is needed.');
+  const all = await watch();
+  const totals = await days();
+  const day = (all[date] ||= {});
+  const total = (totals[date] ||= {});
+  for (const item of (Array.isArray(items) ? items : []).slice(0, 100)) {
+    const media = mediaOf(item?.media);
+    const seconds = Math.min(600, Math.max(0, Math.round(item?.minutes) || 0)) * 60;
+    if (!media || !seconds || !videoIdOk(item.key)) continue;
+    const old = day[item.key];
+    total.watched = Math.max(0, (total.watched || 0) - (old?.seconds || 0)) + seconds;
+    day[item.key] = { seconds, first: old?.first || Date.now(), last: Date.now(), at: 0, title: short(item.title, 200), channel: short(item.channel, 100), media };
+  }
+  await chrome.storage.local.set({ watch: all, days: totals });
+});
 
 export const watched = ({ seconds, video, title, channel, at }) => inTurn(async () => {
   await addToDay('watched', seconds);
@@ -246,7 +274,8 @@ export const restore = (data) => inTurn(async () => {
     if (!/^\d{4}-\d\d-\d\d$/.test(date)) continue;
     for (const [id, v] of Object.entries(videos || {})) {
       if (!videoIdOk(id) || !finite(v?.seconds) || seenVideos[date]?.[id]) continue;
-      (seenVideos[date] ||= {})[id] = { seconds: v.seconds, first: finite(v.first) ? v.first : 0, last: finite(v.last) ? v.last : 0, at: finite(v.at) ? v.at : 0, title: short(v.title, 200), channel: short(v.channel, 100) };
+      const media = mediaOf(v.media);
+      (seenVideos[date] ||= {})[id] = { ...(media ? { media } : {}), seconds: v.seconds, first: finite(v.first) ? v.first : 0, last: finite(v.last) ? v.last : 0, at: finite(v.at) ? v.at : 0, title: short(v.title, 200), channel: short(v.channel, 100) };
     }
   }
   const met = await focus();

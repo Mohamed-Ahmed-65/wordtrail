@@ -214,6 +214,36 @@ globalThis.fetch = realFetch;
   assert.ok(line.times[2] > 0.5 && line.times[2] < 1.5);
 }
 
+// Films and series: which source is asked, and what the shelf makes of the history.
+{
+  const media = await import('../wordtrail/media.js');
+  const asked = [];
+  const answer = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+  const fetcher = async (url) => {
+    asked.push(url);
+    if (url.includes('themoviedb')) return answer({ status_message: 'bad key' }, 401);
+    if (url.includes('tvmaze')) return answer([{ show: { id: 5, name: 'Town', premiered: '2020-02-02', image: null, summary: '<p>Hi <b>there</b></p>' } }]);
+    return answer({ Response: 'True', Search: [{ imdbID: 'tt1', Title: 'Walk', Year: '2019', Poster: 'N/A' }] });
+  };
+  // With no key only series can be found, and the page is told that films need one.
+  let found = await media.search('to', 'all', {}, fetcher);
+  assert.deepEqual([found.needFilmKey, found.results.map((r) => r.source)], [true, ['tvmaze']]);
+  assert.equal(found.results[0].overview, 'Hi there');
+  // A refused TMDB key is reported, and the others still answer.
+  found = await media.search('to', 'all', { tmdb: 'bad', omdb: 'k' }, fetcher);
+  assert.deepEqual([found.problem, found.results.map((r) => r.source)], [{ source: 'tmdb', code: 'key' }, ['tvmaze', 'omdb']]);
+  assert.equal(found.results[1].poster, '');
+  // The long token travels in a header, never in the address.
+  let headers;
+  await media.testKey('tmdb', 'eyJabc', async (url, options) => { headers = options.headers; assert.ok(!url.includes('eyJ')); return answer({ success: true }); });
+  assert.equal(headers.Authorization, 'Bearer eyJabc');
+  await assert.rejects(media.testKey('omdb', 'x', async () => answer({ Response: 'False', Error: 'Invalid API key!' }, 401)), { code: 'key' });
+
+  const part = (season, episode, last) => ({ seconds: 1440, last, title: 'Town', media: { kind: 'episode', source: 'tvmaze', id: '5', season, episode, poster: '' } });
+  const shelf = media.shelf({ '2026-01-01': { a: { seconds: 60, title: 'a video' }, 'e-z-5-2-1': part(2, 1, 1) }, '2026-01-02': { 'e-z-5-1-9': part(1, 9, 2) } });
+  assert.deepEqual([shelf.length, shelf[0].seconds, shelf[0].seen.size, shelf[0].furthest], [1, 2880, 2, { season: 2, number: 1 }]);
+}
+
 console.log('All logic checks passed');
 
 // ---- tenses ----

@@ -123,6 +123,7 @@ const handlers = {
   saveAudio: changing(({ word, audio, from, to }) => store.saveAudio(word, { audio, from, to })),
   watched: ({ seconds, video, title, channel, at }) => store.watched({ seconds: Math.max(0, Math.min(300, Math.round(seconds) || 0)), video, title, channel, at }),
   forgetVideo: changing(({ date, video }) => store.forgetVideo(date, video)),
+  addScreen: changing((message) => store.addScreen(message)),
   focusData: () => store.focus(),
   // A sentence whose tense was not understood goes to review by itself.
   focusAnswer: changing(async (message) => {

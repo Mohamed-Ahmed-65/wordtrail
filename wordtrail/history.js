@@ -19,6 +19,12 @@ function thumbnail(id) {
   image.addEventListener('load', () => { if (image.naturalWidth <= 120 && sources.length) next(); });
   return image;
 }
+function poster(source) {
+  const image = el('img', { alt: '', loading: 'lazy' });
+  if (source) image.src = source; else image.classList.add('missing');
+  image.addEventListener('error', () => image.classList.add('missing'));
+  return image;
+}
 export const locale = () => (WT.lang() === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB');
 export const dateText = (date, options) => date.toLocaleDateString(locale(), options);
 
@@ -174,7 +180,7 @@ function videoItem(video, day, i) {
   const link = (className, ...content) => el('a', { className, href: url, target: '_blank', rel: 'noopener' }, ...content);
   const share = el('i');
   share.style.width = `${Math.max(3, Math.round((100 * video.seconds) / Math.max(1, day.seconds)))}%`;
-  const image = thumbnail(video.id);
+  const image = video.media ? poster(video.media.poster) : thumbnail(video.id);
   // Removing asks twice: the first press only arms the button.
   const forget = iconButton('close', t('forget'), () => {
     if (!forget.classList.contains('armed')) {
@@ -186,9 +192,14 @@ function videoItem(video, day, i) {
     send({ type: 'forgetVideo', date: day.key, video: video.id }).catch((e) => console.warn(e));
   }, { className: 'ib forget' });
   return rise(el('li', {},
-    link('thumb', image, el('span', { textContent: t('minShort', { n: minutesOf(video.seconds) }) })),
+    // A film or an episode added by hand has a poster and no page to open.
+    video.media
+      ? el('span', { className: 'thumb poster' }, image, el('span', { textContent: t('minShort', { n: minutesOf(video.seconds) }) }))
+      : link('thumb', image, el('span', { textContent: t('minShort', { n: minutesOf(video.seconds) }) })),
     el('div', { className: 'about' },
-      link('name', el('span', { dir: 'auto', textContent: video.title || t('videoUntitled') })),
+      video.media
+        ? el('a', { className: 'name', href: '#screen' }, el('span', { dir: 'auto', textContent: video.title || t('videoUntitled') }))
+        : link('name', el('span', { dir: 'auto', textContent: video.title || t('videoUntitled') })),
       video.channel ? el('small', { dir: 'auto', textContent: video.channel }) : null,
       el('div', { className: 'share-bar' }, share),
       words.length ? el('div', { className: 'chips', dir: 'ltr' }, words.map((w) => el('span', { textContent: w.word }))) : null),

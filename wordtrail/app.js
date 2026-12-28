@@ -4,12 +4,13 @@ import * as store from './words.js';
 import { TYPES, RATINGS, STATE, queue, preview, summary, interval } from './scheduler.js';
 import { historyPage, heatmap } from './history.js';
 import { levelPage } from './level.js';
+import { screenPage } from './screen.js';
 
 const WT = globalThis.WT;
 const { el, send, t, subs, speak } = WT;
 const $main = document.getElementById('main');
 const $nav = document.getElementById('nav');
-const PAGES = ['home', 'review', 'level', 'history', 'words', 'writing', 'settings'];
+const PAGES = ['home', 'review', 'level', 'history', 'screen', 'words', 'writing', 'settings'];
 
 let prefs = null;
 let page = 'home';
@@ -571,7 +572,7 @@ async function welcome() {
 let address = []; // what follows the page name, like a day of the history
 // A change of level or goal has to reach the word helpers before the page is drawn again.
 const levelRedraw = async (reload) => { if (reload) await loadPrefs(); await draw(); };
-const VIEWS = { home, review, level: async () => levelPage(await data(), address, levelRedraw), history: async () => historyPage(await data(), address.splice(0)), words, writing, settings, welcome };
+const VIEWS = { home, review, level: async () => levelPage(await data(), address, levelRedraw), history: async () => historyPage(await data(), address.splice(0)), screen: async () => screenPage(await data()), words, writing, settings, welcome };
 
 // `fresh` draws play their entrances; a redraw because something changed underneath stays still.
 async function draw(fresh = false) {

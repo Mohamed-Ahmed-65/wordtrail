@@ -64,6 +64,20 @@ const server = createServer((req, res) => {
       if (url.searchParams.get('kind') === 'asr') return res.end(AUTO);
       return res.end(url.searchParams.get('lang') === 'ar' || url.searchParams.get('tlang') ? track(AR) : track(EN.map((e) => e[1])));
     }
+    // stand-ins for the film and series sources
+    if (url.pathname.startsWith('/maze/') || url.pathname.startsWith('/tmdb/')) {
+      res.setHeader('content-type', 'application/json'); res.setHeader('access-control-allow-origin', '*');
+      const reply = (data, status = 200) => { res.statusCode = status; res.end(JSON.stringify(data)); };
+      const image = (name) => ({ medium: `${origin}/thumb/${name}.jpg` });
+      if (url.pathname === '/maze/search/shows') return reply([['Slow Town', 1], ['Slow Horses of the North', 2], ['The Slow Kitchen', 3]].map(([name, id]) => ({ show: { id, name, premiered: `201${id}-03-01`, averageRuntime: 24, image: image('p'.repeat(id)), summary: '<p>A small town where nothing is in a hurry, and everyone <b>talks</b> about it.</p>' } })));
+      if (url.pathname === '/maze/shows/1/episodes') return reply([[1, 1, 'The first morning'], [1, 2, 'Bread and rain'], [1, 3, 'The long queue'], [1, 4, 'A letter'], [2, 1, 'Back again'], [2, 2, 'The new oven']]
+        .map(([season, number, name]) => ({ season, number, name, runtime: 24, airdate: '2020-01-01' })).concat({ season: 2, number: 3, name: 'Not yet', runtime: 24, airdate: '2999-01-01' }));
+      if (url.searchParams.get('api_key') !== 'good-key') return reply({ status_message: 'Invalid API key' }, 401);
+      if (url.pathname === '/tmdb/authentication') return reply({ success: true });
+      if (url.pathname === '/tmdb/search/multi') return reply({ results: [{ media_type: 'movie', id: 7, title: 'The Long Walk Home', release_date: '2019-05-01', poster_path: '/wwww.jpg' }, { media_type: 'person', id: 9, name: 'Nobody' }] });
+      if (url.pathname === '/tmdb/movie/7') return reply({ runtime: 118, overview: 'A baker walks across the country to find the flour her mother used.' });
+      return reply({}, 404);
+    }
     res.setHeader('content-type', 'application/json; charset=utf-8');
     if (url.pathname.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'test-model' }] }));
     if (!url.pathname.endsWith('/chat/completions')) { res.statusCode = 404; return res.end(); }
@@ -95,6 +109,8 @@ writeFileSync(join(ext, 'manifest.json'), JSON.stringify(manifest));
 writeFileSync(join(ext, 'background.js'), readFileSync(join(ext, 'background.js'), 'utf8').replace("url: 'https://www.youtube.com/*'", "url: ['https://www.youtube.com/*', 'http://127.0.0.1/*']"));
 
 writeFileSync(join(ext, 'history.js'), readFileSync(join(ext, 'history.js'), 'utf8').replace("'https://i.ytimg.com/vi/'", `'${origin}/thumb/'`));
+writeFileSync(join(ext, 'media.js'), readFileSync(join(ext, 'media.js'), 'utf8').replace("'https://api.themoviedb.org/3'", `'${origin}/tmdb'`).replace("'https://image.tmdb.org/t/p/'", `'${origin}/thumb/'`).replace("'https://api.tvmaze.com'", `'${origin}/maze'`));
+writeFileSync(join(ext, 'words.js'), readFileSync(join(ext, 'words.js'), 'utf8').replace("'https://image.tmdb.org/'", `'${origin}/thumb/'`));
 // Branded Chrome no longer loads unpacked extensions from the command line: use Chromium (`npx playwright install chromium`).
 writeFileSync(join(ext, 'pronounce.js'), readFileSync(join(ext, 'pronounce.js'), 'utf8').replace("'https://en.wiktionary.org/w/api.php'", `'${origin}/wiki-api'`).replace("'https://upload.wikimedia.org/'", `'${origin}/wiki-file/'`));
 const chromeExe = process.env.CHROMIUM_PATH || join(process.env.LOCALAPPDATA, 'ms-playwright/chromium-1234/chrome-win64/chrome.exe');
@@ -144,7 +160,8 @@ async function open(url) {
     await send('mouseReleased', points.at(-1), 0);
   };
   const hover = async ([x, y]) => { await front(); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0, button: 'none' }, sessionId); };
-  return { run, shot, key, front, scheme, mouse, hover };
+  const size = (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+  return { run, shot, key, front, scheme, mouse, hover, size };
 }
 
 console.log("starting");
@@ -866,6 +883,101 @@ try {
   await until('form answer', () => app.run(`document.querySelector('.flashcard').textContent.includes('Present simple')`));
   await app.shot('focus-review-back.png');
   await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'ar', focus: '' } })`);
+  // ---- films and series ----
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'en', appearance: 'light', theme: 'sage' } })`);
+  await app.front();
+  await app.run(`location.hash = '#screen'`);
+  const onDay = (key) => app.run(`chrome.storage.local.get(['watch', 'days']).then((d) => [d.watch?.['${key}'] || {}, d.days?.['${key}']?.watched || 0])`);
+  const typeIn = (selector, value) => app.run(`(() => { const i = document.querySelector('${selector}'); i.value = '${value}'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const press = (selector) => app.run(`document.querySelector('${selector}').click()`);
+  await until('films page', () => app.run(`!!document.querySelector('#screen-search') && !!document.querySelector('.note-card')`));
+  ok('the page says which keys are needed before anything is searched', await app.run(`document.querySelectorAll('.sources li').length === 3 && !!document.querySelector('.sources a[href="https://www.themoviedb.org/settings/api"]')`));
+  await app.shot('sc-empty.png');
+  await typeIn('#screen-search', 'slow');
+  await until('series found', () => app.run(`document.querySelectorAll('.tile-show').length === 3`));
+  ok('series are found with no key at all', true);
+  await sleep(700);
+  await app.shot('sc-results.png');
+  const [, startedAt] = await onDay(TODAY);
+  await press('.tile-show');
+  await until('episodes', () => app.run(`document.querySelectorAll('.episode').length === 4`));
+  ok('the first episode is already picked, and episodes not yet shown are left out', await app.run(`document.querySelectorAll('.episode[aria-checked="true"]').length === 1 && document.querySelectorAll('.seasons button').length === 2`));
+  await app.run(`document.querySelectorAll('.episode')[1].click()`);
+  ok('the bar adds up what is picked', await app.run(`document.querySelector('.addbar .sum').textContent === '2 episodes · 48 min'`));
+  await sleep(500);
+  await app.shot('sc-series.png');
+  await press('.addbar .btn.primary');
+  await until('added', async () => (await onDay(TODAY))[0]['e-z-1-1-2']);
+  await sleep(250);
+  await app.shot('sc-flying.png');
+  ok('both episodes join today with their running time', (await onDay(TODAY))[1] === startedAt + 48 * 60);
+  await until('marked', () => app.run(`document.querySelector('.toast.show') !== null && document.querySelectorAll('.episode .had').length === 2 && document.querySelector('.episode[aria-checked="true"] b').textContent === '3'`));
+  ok('they are marked as added and the next one is ready', true);
+  await app.run(`history.back()`);
+  await until('back to the results', () => app.run(`document.querySelectorAll('.tile-show').length === 3`));
+  ok('Back returns to what was searched', true);
+  await typeIn('#screen-search', '');
+  await until('shelf', () => app.run(`document.querySelector('.next:not(:disabled)')?.textContent === 'Add S1 E3' || false`));
+  ok('the shelf offers the next episode', true);
+  await sleep(600);
+  await app.shot('sc-shelf.png');
+  await press('.next');
+  await until('one more', async () => (await onDay(TODAY))[0]['e-z-1-1-3']);
+  ok('one press adds it', (await onDay(TODAY))[1] === startedAt + 72 * 60);
+  // films need a key
+  await press('.screen .hero .btn');
+  const giveKey = (value) => app.run(`(() => { const row = document.querySelector('.sources li[data-source="tmdb"]'); row.querySelector('input').value = '${value}'; row.querySelector('form').requestSubmit(); })()`);
+  await giveKey('wrong');
+  await until('refused', () => app.run(`document.querySelector('.sources li[data-source="tmdb"] .error') !== null`));
+  ok('a wrong key is refused with the reason', true);
+  await giveKey('good-key');
+  await until('connected', () => app.run(`document.querySelector('.sources li[data-source="tmdb"] .status.on') !== null`));
+  ok('a good key connects', await app.run(`chrome.storage.local.get('screenKeys').then((d) => d.screenKeys.tmdb === 'good-key')`));
+  await sleep(500);
+  await app.shot('sc-sources.png');
+  await app.run(`window.scrollTo(0, 0)`);
+  await typeIn('#screen-search', 'walk');
+  await until('film found', () => app.run(`document.querySelectorAll('.tile-show').length === 1 && document.querySelector('.tile-show strong').textContent === 'The Long Walk Home'`));
+  await press('.tile-show');
+  await until('film length', () => app.run(`document.querySelector('#screen-minutes')?.value === '118'`));
+  await press('.when [data-date="yesterday"]');
+  await sleep(500);
+  await app.shot('sc-film.png');
+  const yesterday = dayKey(1);
+  const [, held] = await onDay(yesterday);
+  await press('.addbar .btn.primary');
+  await until('film added', async () => (await onDay(yesterday))[0]['m-t-7']);
+  ok('a film is added to the day chosen', (await onDay(yesterday))[1] === held + 118 * 60);
+  await until('undo offered', () => app.run(`!!document.querySelector('.toast.show .btn')`));
+  await press('.toast .btn');
+  await until('undone', async () => !(await onDay(yesterday))[0]['m-t-7']);
+  ok('Undo takes it out again', (await onDay(yesterday))[1] === held);
+  await app.size(420, 860);
+  await sleep(400);
+  await app.shot('sc-narrow.png');
+  await app.size(1320, 900);
+  await press('.addbar .btn.primary');
+  await until('film added again', async () => (await onDay(yesterday))[0]['m-t-7']);
+  await app.run(`location.hash = '#history/today'`);
+  await until('history posters', () => app.run(`document.querySelectorAll('.videos .thumb.poster').length === 3`));
+  ok('the history shows them with their posters', true);
+  await app.run(`document.querySelector('.day').scrollIntoView()`);
+  await sleep(900);
+  await app.shot('sc-history.png');
+  await app.run(`document.querySelector('.day .make').click()`);
+  await until('day card', () => app.run(`!!document.querySelector('.share canvas')?.dataset.ready`));
+  await sleep(500);
+  writeFileSync(join(shots, 'sc-card.png'), Buffer.from((await app.run(`document.querySelector('.share canvas').toDataURL('image/png')`)).split(',')[1], 'base64'));
+  await app.key('Escape', 'Escape');
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'ar', appearance: 'dark' } })`);
+  await sleep(600);
+  await app.run(`location.hash = '#screen'`);
+  await until('search box', () => app.run(`document.documentElement.dir === 'rtl' && !!document.querySelector('#screen-search')`));
+  await typeIn('#screen-search', '');
+  await until('arabic shelf', () => app.run(`document.documentElement.dir === 'rtl' && document.querySelectorAll('.shelved').length === 2`));
+  await sleep(900);
+  await app.shot('sc-dark-ar.png');
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { appearance: 'auto' } })`);
   console.log('script errors and warnings:', errors.length ? errors : 'none');
 } catch (e) {
   console.log('FAILED:', e.message);
