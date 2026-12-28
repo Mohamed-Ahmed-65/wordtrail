@@ -1,45 +1,97 @@
 # WordTrail
 
-تعلّم الإنجليزي من فيديوهات يوتيوب اللي بتحبها.
+<div dir="rtl">
 
-A Chrome extension for Arabic speakers learning English while they watch YouTube: tap a word, understand it from its sentence, keep it, and meet it again in spaced review.
+**اتعلّم إنجليزي من فيديوهات يوتيوب اللي بتحبها.**
+إضافة لمتصفح Chrome: دوس على أي كلمة في الترجمة، افهمها من جملتها، احفظها، وهتقابلها تاني في المراجعة.
 
-**Status:** in development. Not published in any store, and not yet fully tried on real YouTube.
+</div>
 
-## What it does
+*A free Chrome extension for Arabic speakers learning English on YouTube. No account and no server: bring your own AI key if you want explanations.*
 
-- One clickable subtitle line inside the video, with an Arabic or English-only mode.
-- A two-minute level test (CEFR). Words above your level are pointed out, and a level page shows the next words to learn.
-- Word cards, phrase and sentence saving, pronunciation from the video's own audio, part repeat.
-- Transcript and practice beside the video.
-- Tense focus: pick up to two tenses; their verbs are marked as they are said, and now and then the video stops to ask what the speaker meant, then shows the form. Missed sentences go to review.
-- Films and series watched elsewhere: search, pick the film or the episodes, and their running time joins your day, with posters in the history. Series work with no key (TVmaze); films need a free key from TMDB or OMDb, entered on that page.
-- FSRS flashcards (the algorithm Anki uses), with backup and export.
-- History by day, a habit tracker and a shareable day card: everything watched, learnt and reviewed that day on one picture, as long as the day or in post, story and square sizes. Choose the sections and their order, leave single things out, add a title and a note, and pick its language.
-- "Copy for Claude" everywhere: copies the word or sentence, its context and your level, ready to paste into the Claude app. No key needed.
-- AI help with your own API key. No accounts and no server of ours.
+<div dir="rtl">
 
-## Install
+> المشروع لسه بيتطوّر، ومش منشور على متجر Chrome. الاختبارات بتشتغل على صفحة فيديو تجريبية، فممكن تقابل حاجة على يوتيوب الحقيقي. لو قابلتك، افتح Issue.
 
-1. Open `chrome://extensions` and turn on **Developer mode**.
-2. **Load unpacked** and choose the `wordtrail` folder.
-3. Open a YouTube video with English captions.
+## بيعمل إيه
 
-## Tests
+- **ترجمة على الفيديو نفسه:** كل كلمة تقدر تدوس عليها، بالعربي أو بالإنجليزي بس.
+- **اختبار مستوى** في دقيقتين (من A1 لـ C2)، والكلمات اللي فوق مستواك بتتعلّم.
+- **كارت للكلمة:** المعنى، والنطق من صوت الفيديو، وإعادة جزء من الفيديو، وحفظ الكلمة أو العبارة أو الجملة.
+- **النص والتدريب** جنب الفيديو.
+- **ركّز على زمن:** اختار زمن أو اتنين، وشوف أفعالهم وهي بتتقال، والفيديو يقف أحياناً يسألك المتكلم قصده إيه.
+- **مراجعة بكروت** بخوارزمية FSRS (اللي بيستخدمها Anki).
+- **سجل يومك:** اتفرجت على إيه وقد إيه، ومتابعة للعادة، وكارت لليوم تحفظه صورة أو تشاركه.
+- **أفلام ومسلسلات** اتفرجت عليها برا يوتيوب تتحسب في يومك، بالبوستر.
+- **«انسخ لـ Claude»:** تنسخ الكلمة وجملتها ومستواك وتلزقهم في تطبيق Claude، من غير أي مفتاح.
 
-Node 22 or newer. The browser test also needs Chromium (`npx playwright install chromium`, or set `CHROMIUM_PATH`).
+## التثبيت
+
+1. من صفحة المشروع على GitHub دوس الزرار الأخضر **Code** وبعدين **Download ZIP**.
+2. فك الضغط في مكان ثابت ومش هتمسحه (الإضافة بتشتغل من الفولدر ده).
+3. افتح `chrome://extensions` في Chrome.
+4. شغّل **Developer mode** (فوق على اليمين).
+5. دوس **Load unpacked** واختار فولدر **`wordtrail`** اللي جوه الملفات.
+6. افتح أي فيديو يوتيوب إنجليزي عليه ترجمة (علامة CC). لو كان مفتوح من قبلها، اعمل refresh.
+
+## مفتاح الذكاء الاصطناعي (اختياري)
+
+الترجمة على الفيديو والحفظ والمراجعة شغالين من غير مفتاح. المفتاح بس عشان **معنى الكلمة وشرحها** جوه الإضافة.
+
+1. هات مفتاح API من المزوّد اللي يعجبك:
+   [Anthropic (Claude)](https://console.anthropic.com/) أو
+   [OpenAI](https://platform.openai.com/api-keys) أو
+   [Google Gemini](https://aistudio.google.com/apikey) أو
+   [OpenRouter](https://openrouter.ai/keys).
+2. دوس على أيقونة WordTrail، وبعدين **افتح WordTrail**، وبعدين **الإعدادات**.
+3. في **الذكاء الاصطناعي بتاعك** اختار المزوّد، والزق المفتاح، واختار الموديل (زرار **هات الموديلات** بيجيب القايمة)، ودوس **احفظ وجرّب**.
+
+المزوّد ممكن يحاسبك على كل طلب. وتقدر تستخدم سيرفر متوافق مع OpenAI (زي موديل شغال على جهازك) من اختيار **Other**.
+
+**مفتاحك بيتحفظ في متصفحك إنت بس. متبعتهوش لحد، ومتحطهوش في أي ملف في المشروع.**
+
+## الأفلام والمسلسلات (اختياري)
+
+المسلسلات شغالة من غير مفتاح (TVmaze). للأفلام محتاج مفتاح مجاني من
+[TMDB](https://www.themoviedb.org/settings/api) أو [OMDb](https://www.omdbapi.com/apikey.aspx)،
+وتحطه في **مصادر البيانات** تحت في صفحة **أفلام ومسلسلات**.
+
+## التحديث
+
+نزّل الـ ZIP الجديد، وانسخ ملفاته **فوق نفس الفولدر القديم**، وبعدين دوس ↻ على الإضافة في `chrome://extensions`.
+لو حطيته في فولدر تاني، Chrome هيعتبرها إضافة جديدة فاضية. خد **نسخة احتياطية** من صفحة **كلماتي** قبل ما تحدّث. النسخة مفيهاش مفاتيحك.
+
+## الخصوصية
+
+مفيش حساب ولا سيرفر لينا، وكلماتك وسجلك وإعداداتك محفوظين في متصفحك. اللي بيخرج من جهازك:
+
+- نص من الفيديو لمزوّد الـ AI اللي تختاره، **لو** حطيت مفتاح.
+- الكلمة اللي بتسمع نطقها بتتدوّر في Wiktionary على تسجيل.
+- صور الفيديوهات من يوتيوب، والبحث عن الأفلام وبوسترها من TMDB أو TVmaze أو OMDb.
+- تمرين الترديد بيستخدم التعرف على الكلام في المتصفح، وفي Chrome ده ممكن يبعت صوتك لجوجل وقت التمرين.
+
+## عاوز تعدّل فيه؟
+
+اعمل Fork وعدّل براحتك. مفيش build: عدّل الملف، ودوس ↻ على الإضافة.
+
+| المكان | فيه إيه |
+| --- | --- |
+| `wordtrail/src/` | اللي بيظهر على يوتيوب |
+| `wordtrail/app.js` | صفحات التطبيق |
+| `wordtrail/src/i18n.js` | كل النصوص بالعربي والإنجليزي |
+| `wordtrail/card-draw.js` | رسم كارت اليوم |
+| `tests/` | الاختبارات |
+| `DESIGN.md` | شكل التصميم وقواعده |
+
+الاختبارات محتاجة Node 22 أو أحدث، واختبار المتصفح محتاج كمان Chromium (`npx playwright install chromium`):
+
+</div>
 
 ```
 node tests/unit.mjs
 node tests/providers.mjs
 node tests/e2e.mjs
 ```
-
-The browser test runs against a stand-in video page, not real YouTube.
-
-## Privacy
-
-Words, history and settings, including your API key, stay in the browser's local storage. Text from a video is sent to the AI provider you choose, only when you set one up. Video thumbnails are loaded from `i.ytimg.com`. When you play a single word, that word is looked up on Wiktionary for a recording. What you type on the films and series page is sent to TMDB, TVmaze or OMDb to search.
 
 ## Credits
 
@@ -51,4 +103,4 @@ Words, history and settings, including your API key, stay in the browser's local
 
 ## Licence
 
-Not chosen yet. Until one is added, all rights are reserved.
+The code is under the [MIT licence](LICENSE): use it, change it and share it. The word lists keep their own licences (see [data/sources](data/sources/README.md)); the generated data in `wordtrail/data/` is CC BY-SA 4.0.
