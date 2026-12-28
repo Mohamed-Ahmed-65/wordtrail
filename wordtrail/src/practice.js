@@ -22,10 +22,13 @@
   }
 
   function leave() {
+    onFocus = false;
     session++;
     stopSpeech();
     if (state.hideText) app.setHideText(false);
   }
+
+  let onFocus = false; // the tense focus screen is showing
 
   function screen(title, ...content) {
     box.replaceChildren(
@@ -40,6 +43,7 @@
       onclick: () => (state.lines.length ? run() : screen(t(key), el('p', { className: 'muted', textContent: t('needLines') })))
     }, el('strong', { textContent: t(key) }), el('span', { textContent: t(help) }));
     box.replaceChildren(el('div', { className: 'choices' },
+      el('button', { type: 'button', className: 'choice', onclick: tenseFocus }, el('strong', { textContent: t('focusTitle') }), el('span', { textContent: t('focusHelp') })),
       item('fill', 'fillHelp', () => fill()),
       item('dictation', 'dictationHelp', () => dictation(startIndex())),
       item('shadow', 'shadowHelp', () => shadow(startIndex())),
@@ -167,6 +171,36 @@
 
   const comprehension = () => ask(t('check'), 'comprehension', (questions) => quiz(t('check'), questions));
   const summary = () => ask(t('summary'), 'summary', (text) => screen(t('summary'), el('p', { className: 'prose', dir: 'auto', textContent: text })));
+
+  // Which tenses to watch for, and the sentences met so far.
+  async function tenseFocus() {
+    leave();
+    onFocus = true;
+    const id = session;
+    let data;
+    try { data = await send({ type: 'focusData' }); } catch (e) { return screen(t('focusTitle'), el('p', { className: 'error', textContent: e.message })); }
+    if (id !== session) return;
+    const ask = el('input', { type: 'checkbox', checked: state.prefs.focusAsk, onchange: () => app.setPref('focusAsk', ask.checked) });
+    const here = (item) => item.url.includes(`v=${state.videoId}&`) && state.lines.length;
+    const sentence = (item) => {
+      const at = WT.tenses.locate(item.sentence, item.verb) || [];
+      return el('p', {}, item.sentence.split(' ').flatMap((token, i) => [at.includes(i) ? el('mark', { textContent: token }) : token, ' ']));
+    };
+    const row = (item) => el('li', {}, sentence(item), here(item)
+      ? WT.iconButton('sound', t('play'), () => app.playLine(subs.lineAt(state.lines, item.time + 0.9), { stop: true }))
+      : el('a', { href: item.url, target: '_blank', rel: 'noopener', textContent: t('watchAgain') }));
+    const groups = WT.tenses.TENSES.filter((name) => data.items.some((item) => item.tense === name)).flatMap((name) => {
+      const { right = 0, wrong = 0 } = data.stats[name] || {};
+      return [el('h3', { dir: 'auto', textContent: `${t(name)}  ·  ${t('rightOf', { a: right, b: right + wrong })}` }),
+        el('ul', { className: 'met' }, data.items.filter((item) => item.tense === name).slice(0, 20).map(row))];
+    });
+    screen(t('focusTitle'), WT.focus.picker(),
+      el('label', { className: 'check' }, ask, t('focusAsk')),
+      WT.focus.usesPatterns() ? el('p', { className: 'muted small', textContent: t('focusPatterns') }) : '',
+      groups.length ? el('div', {}, groups) : el('p', { className: 'muted', textContent: t('focusEmpty') }));
+  }
+
+  app.on((what) => { if (onFocus && what === 'prefs' && box?.isConnected) tenseFocus(); });
 
   WT.practice = {
     render(container) { box = container; menu(); },

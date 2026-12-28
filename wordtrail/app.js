@@ -177,7 +177,24 @@ const phraseIn = (entry, shown) => {
 };
 const whole = (entry) => entry.word === entry.sentence;
 
+// A sentence kept by the tense focus is asked about its verb.
+const verbAt = (entry) => WT.tenses.locate(entry.sentence, entry.tense.verb) || [];
+const verbMarked = (entry) => {
+  const at = verbAt(entry);
+  return entry.sentence.split(' ').flatMap((token, i) => [at.includes(i) ? el('mark', { textContent: token }) : token, ' ']);
+};
+
+function tenseFront({ entry, type }) {
+  if (type === 'cloze') {
+    return [el('p', { className: 'ask', textContent: t('askForm') }),
+      el('p', { className: 'sentence chunk', dir: 'ltr', textContent: `${WT.tenses.gapped(entry.sentence, { tokens: verbAt(entry) })} (${entry.tense.base})` }),
+      entry.translation && arabic() ? el('p', { className: 'muted', dir: 'auto', textContent: entry.translation }) : null];
+  }
+  return [el('p', { className: 'ask', textContent: t('askWhy') }), el('p', { className: 'sentence chunk', dir: 'ltr' }, verbMarked(entry))];
+}
+
 function chunkFront({ entry, type }) {
+  if (entry.tense) return tenseFront({ entry, type });
   if (type === 'cloze') {
     return [el('p', { className: 'ask', textContent: t('askRebuild') }),
       el('p', { className: 'sentence', dir: 'ltr' }, whole(entry) ? initials(entry.word) : phraseIn(entry, initials(entry.word))),
@@ -209,7 +226,9 @@ function back({ entry }) {
   const translation = entry.translation && arabic() ? el('p', { className: 'muted', dir: 'auto', textContent: entry.translation }) : null;
   if (entry.chunk) {
     return [
-      el('p', { className: 'sentence chunk', dir: 'ltr' }, whole(entry) ? entry.word : phraseIn(entry, entry.word), ' ', speaker(entry)),
+      el('p', { className: 'sentence chunk', dir: 'ltr' }, entry.tense ? verbMarked(entry) : whole(entry) ? entry.word : phraseIn(entry, entry.word), ' ', speaker(entry)),
+      entry.tense ? el('p', { dir: 'ltr' }, el('strong', { textContent: t(entry.tense.name) }), ` · ${t(`form_${entry.tense.name}`)}`) : null,
+      entry.tense ? el('p', { className: 'meaning', dir: 'auto', textContent: t(`mean_${entry.tense.name}`) }) : null,
       c.meaning && arabic() ? el('p', { className: 'meaning', dir: 'auto', textContent: c.meaning }) : null,
       translation,
       arabicOnRequest([c.meaning, entry.translation]),

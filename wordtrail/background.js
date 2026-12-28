@@ -7,7 +7,7 @@ const AI_DEFAULTS = { provider: 'anthropic', keys: {}, models: {}, customBase: '
 const PREF_DEFAULTS = {
   uiLang: 'ar', native: 'ar', level: 'A2', target: 'B2', tested: false, enabled: true, translation: 'hover',
   mode: 'watch', help: 'ar', autoHints: true, hoverPause: true, autoCaptions: true, size: 'm', panel: true, theme: 'sage', appearance: 'auto', goal: 10, voice: '',
-  newPerDay: 20, reviewsPerDay: 200, retention: 90, cloze: true, listening: true
+  newPerDay: 20, reviewsPerDay: 200, retention: 90, cloze: true, listening: true, focus: '', focusAsk: true
 };
 const LANGUAGES = { ar: 'Arabic', fr: 'French', es: 'Spanish', tr: 'Turkish', ur: 'Urdu', id: 'Indonesian', fa: 'Persian', de: 'German', 'zh-Hans': 'Chinese' };
 
@@ -93,12 +93,13 @@ const changing = (handler) => async (message) => { const out = await handler(mes
 const handlers = {
   state: async () => {
     const s = await aiSettings();
-    const [saved, marks, all, history, p] = await Promise.all([store.words(), store.marks(), store.days(), store.log(), prefs()]);
+    const [saved, marks, all, history, p, met] = await Promise.all([store.words(), store.marks(), store.days(), store.log(), prefs(), store.focus()]);
     return {
       prefs: p, marks, saved: saved.map((w) => w.word.toLowerCase()), ai: isReady(s),
       silent: saved.filter((w) => !w.audio && w.sentence).map((w) => ({ word: w.word, sentence: w.sentence })), // still without the video's sound
       bare: saved.filter((w) => !w.sentence && !w.chunk).map((w) => w.word), // from a level list, not yet met in a video
-      streak: store.streak(all), today: all[store.today()] || {}, due: queue(saved, history, p).total
+      streak: store.streak(all), today: all[store.today()] || {}, due: queue(saved, history, p).total,
+      focus: { right: Object.fromEntries(Object.entries(met.stats).map(([name, n]) => [name, n.right])), seen: met.items.map((item) => item.sentence) }
     };
   },
   setPrefs: changing(async ({ patch }) => {
@@ -122,6 +123,13 @@ const handlers = {
   saveAudio: changing(({ word, audio, from, to }) => store.saveAudio(word, { audio, from, to })),
   watched: ({ seconds, video, title, channel, at }) => store.watched({ seconds: Math.max(0, Math.min(300, Math.round(seconds) || 0)), video, title, channel, at }),
   forgetVideo: changing(({ date, video }) => store.forgetVideo(date, video)),
+  focusData: () => store.focus(),
+  // A sentence whose tense was not understood goes to review by itself.
+  focusAnswer: changing(async (message) => {
+    await store.focusAnswer(message);
+    if (!message.right) await store.keepTense(message);
+  }),
+  keepTense: changing((message) => store.keepTense(message)),
 
   card,
   pronounce: ({ word }) => pronounce(word),
@@ -175,6 +183,31 @@ handlers.picks = async ({ words, transcript }) => {
   const good = (Array.isArray(data) ? data : []).filter((d) => typeof d?.word === 'string' && typeof d?.meaning === 'string');
   if (!good.length) throw new Error('The model did not return a usable list. Try again.');
   return good.slice(0, 8).map(({ word, meaning }) => ({ word, meaning }));
+};
+
+// The verb phrases of a stretch of a video, by the four tenses that can be focused on. Cached per stretch.
+handlers.tenses = async ({ video, from, lines }) => {
+  const p = await prefs();
+  const list = (lines || []).slice(0, 60).map(String);
+  const key = `tense|${p.help}|${p.native}|${String(video)}|${Number(from) || 0}|${list.length}`;
+  const hit = await store.cached(key);
+  if (hit) return hit;
+  const data = parseJson(await run((language) =>
+    'These are numbered lines of speech from a video. Find the verb phrases that are presentSimple, presentContinuous, presentPerfect or pastSimple. ' +
+    'Leave out modal verbs, "going to", other tenses, and "be" used alone to link words.\n' +
+    `Lines:\n${list.map((l, i) => `${i + 1}. ${clip(l, 300)}`).join('\n')}\n` +
+    'Reply with only a JSON array: [{"n":1,"verb":"the helper and main verb exactly as written in that line","base":"dictionary form of the main verb",' +
+    `"tense":"presentSimple","why":"one short sentence in ${language}: what the speaker means by this form here"}]`), '[');
+  if (!Array.isArray(data)) throw new Error('The model did not return usable tenses.');
+  const text = (value, length) => (typeof value === 'string' ? value.slice(0, length) : '');
+  const found = {};
+  for (const d of data) {
+    const line = list[d?.n - 1];
+    if (!line || !text(d.verb, 80)) continue;
+    (found[line] ||= []).push({ verb: text(d.verb, 80), base: text(d.base, 30), tense: text(d.tense, 20), why: text(d.why, 200) });
+  }
+  await store.remember(key, found);
+  return found;
 };
 
 // Short hints for the words of a video that are above the learner's level. One request per video, then cached.

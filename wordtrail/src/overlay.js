@@ -164,6 +164,7 @@
       const at = line.times?.[i] ?? line.start;
       token.classList.toggle('sel', at >= state.range.a - 0.1 && at < state.range.b - 0.1);
     });
+    WT.focus?.decorate(line, english);
     light();
   }
 
@@ -179,6 +180,19 @@
       token.classList.toggle('later', Boolean(line.times) && i > current);
       token.classList.toggle('now', i === current && app.playing());
     });
+  }
+
+  // The tick is too coarse for this: a word would light up as much as a tenth of a second late.
+  let gliding = false;
+  function glide() {
+    if (gliding || !app.playing() || dock.hidden) return;
+    gliding = true;
+    const frame = () => {
+      if (!app.playing() || dock.hidden) { gliding = false; return; }
+      light();
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   }
 
   // Challenge mode: one hard word is missing; pick it by ear.
@@ -219,7 +233,7 @@
   // Study mode: when the sentence ends and the video holds, offer the next moves.
   function studyBar() {
     const video = app.video();
-    if (state.prefs.mode !== 'study' || state.range || app.clipping() || dock.hidden || !video?.paused || !card.hidden || studyShown === state.index) return;
+    if (state.prefs.mode !== 'study' || state.quiz === state.index || state.range || app.clipping() || dock.hidden || !video?.paused || !card.hidden || studyShown === state.index) return;
     const line = lineAt();
     if (!line || video.currentTime < line.end - 0.6) return;
     studyShown = state.index;
@@ -567,6 +581,16 @@
     move(menu, [{ opacity: 0, transform: 'translateY(10px) scale(.96)' }, { opacity: 1, transform: 'none' }], 220);
   }
 
+  let tensesOpen = false;
+  function tenseGroup() {
+    const group = el('details', { className: 'fold', open: tensesOpen },
+      el('summary', {}, el('span', { textContent: t('focusTitle') }),
+        el('small', { dir: 'ltr', textContent: WT.focus.chosen().map((name) => t(name)).join(' + ') })),
+      WT.focus.picker());
+    group.addEventListener('toggle', () => { tensesOpen = group.open; });
+    return group;
+  }
+
   function renderMenu() {
     const p = state.prefs;
     if (!p || menu.hidden) return;
@@ -582,6 +606,7 @@
     menu.replaceChildren(
       choice(t('modeLabel'), 'mode', [['watch', t('modeWatch')], ['study', t('modeStudy')], ['play', t('modePlay')]]),
       choice(t('helpLabel'), 'help', [['ar', 'عربي'], ['en', 'English']]),
+      WT.focus ? tenseGroup() : '',
       p.help === 'en' ? '' : choice(t('trMode'), 'translation', ['off', 'hover', 'always'].map((v) => [v, t(`tr_${v}`)])),
       el('div', { className: 'group' }, el('span', { textContent: t('theme') }), WT.swatches(p.theme, (name) => app.setPref('theme', name))),
       row(t('repeatPart'), () => { setMenu(false); if (!state.range) app.repeatLine(); }, 'R'),
@@ -677,6 +702,7 @@
     if (ad || !state.prefs.enabled) return;
     if (state.ai && state.prefs.autoHints && state.source === 'track' && glossFor !== state.videoId && app.playing()) loadGlosses();
     light();
+    glide();
     studyBar();
     dots(player);
   }
@@ -722,5 +748,6 @@
   WT.openCard = openCard;
   WT.saveChunk = saveChunk;
   WT.saveLine = saveLine;
-  WT.stage = { dock, after, move, saveChunk };
+  // A question of the tense focus sits under the word card and the menu.
+  WT.stage = { dock, after, move, saveChunk, add: (node) => stage.insertBefore(node, card), busy: () => !card.hidden || !menu.hidden || !finale.hidden };
 })();

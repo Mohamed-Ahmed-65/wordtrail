@@ -65,6 +65,18 @@ textarea { box-sizing: border-box; width: 100%; margin-top: 10px; font: 16px/1.5
 .lines li:hover > .ib, .lines li > .ib:focus-visible, .lines li > .ib.on { opacity: 1; }
 .ib.on { color: var(--gold); }
 
+/* Tense focus */
+.tense-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+.tense-picks button { font: inherit; font-size: 13px; cursor: pointer; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); padding: 5px 8px; }
+.tense-picks button[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--on-accent-soft); font-weight: 600; }
+.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.check input { accent-color: var(--accent); }
+.met { margin-top: 6px; }
+.met li { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-top: 1px solid var(--border); direction: ltr; }
+.met p { flex: 1; margin: 0; }
+.met mark { background: var(--accent-soft); color: var(--on-accent-soft); border-radius: 4px; padding: 0 3px; }
+.met a { color: var(--accent); }
+
 /* Copy for Claude */
 .btn.ask { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .btn.ask .icon { width: 16px; height: 16px; }

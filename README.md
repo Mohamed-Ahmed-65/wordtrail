@@ -12,6 +12,7 @@ A Chrome extension for Arabic speakers learning English while they watch YouTube
 - A two-minute level test (CEFR). Words above your level are pointed out, and a level page shows the next words to learn.
 - Word cards, phrase and sentence saving, pronunciation from the video's own audio, part repeat.
 - Transcript and practice beside the video.
+- Tense focus: pick up to two tenses; their verbs are marked as they are said, and now and then the video stops to ask what the speaker meant, then shows the form. Missed sentences go to review.
 - FSRS flashcards (the algorithm Anki uses), with backup and export.
 - History by day, a habit tracker and a shareable day card.
 - "Copy for Claude" everywhere: copies the word or sentence, its context and your level, ready to paste into the Claude app. No key needed.

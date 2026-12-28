@@ -10,7 +10,7 @@ button:focus-visible { outline: 2px solid var(--v-primary); outline-offset: 2px;
 .shorts .dock { bottom: 22%; }
 .subs { pointer-events: auto; max-width: min(100%, 1000px); padding: calc(4px * var(--s)) calc(14px * var(--s)) calc(6px * var(--s)); border-radius: calc(8px * var(--s)); background: rgba(8, 8, 8, .6); text-align: center; user-select: text; }
 .en { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; column-gap: .28em; row-gap: 2px; font-size: calc(23px * var(--s)); line-height: 1.4; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); }
-.tok { display: inline-flex; align-items: flex-end; transition: color .12s linear; }
+.tok { display: inline-flex; align-items: flex-end; transition: color .06s linear; }
 .tok.later { color: rgba(255, 255, 255, .66); }
 .tok.now, .tok.now .w { color: var(--aqua); }
 .tr { margin-top: 4px; font-size: calc(17px * var(--s)); line-height: 1.6; color: var(--v-text); transition: filter .2s var(--ease); }
@@ -42,10 +42,10 @@ button:focus-visible { outline: 2px solid var(--v-primary); outline-offset: 2px;
 
 .status { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: var(--glass); padding: 6px 14px; border-radius: 999px; font-size: 13px; white-space: nowrap; max-width: 80%; overflow: hidden; text-overflow: ellipsis; }
 
-.card, .menu { position: absolute; box-sizing: border-box; pointer-events: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 24px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); font-size: 14px; line-height: 1.6; text-align: start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.card, .menu, .quiz { position: absolute; box-sizing: border-box; pointer-events: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 24px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); font-size: 14px; line-height: 1.6; text-align: start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .card { z-index: 3; padding: 14px 18px 16px; cursor: auto; user-select: text; }
-.card p { margin: 6px 0; }
-.card header { display: flex; align-items: center; gap: 4px; direction: ltr; }
+.card p, .quiz p { margin: 6px 0; }
+.card header, .quiz header { display: flex; align-items: center; gap: 4px; direction: ltr; }
 .card header strong { flex: 1; font-size: 28px; line-height: 1.2; color: var(--accent-strong); }
 .ib { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; padding: 0; }
 .ib:hover { background: rgba(127, 127, 127, .2); }
@@ -150,6 +150,44 @@ kbd { font: 600 11px var(--font); border: 1px solid var(--border); border-radius
 @keyframes saying { to { transform: scale(1.22); } }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Tense focus: the verb in the sentence, and the question about it. */
+.tok.vt { box-shadow: inset 0 -3px 0 var(--v-primary); background: color-mix(in oklch, var(--v-primary) 16%, transparent); }
+.quiz { z-index: 2; padding: 12px 18px 16px; top: 12px; left: 50%; transform: translateX(-50%); width: min(430px, calc(100% - 24px)); max-height: calc(100% - 24px - 118px * var(--s)); }
+.quiz header small { flex: 1; font-size: 13px; font-weight: 600; color: var(--accent); text-align: start; }
+.quiz .sentence { font-size: 17px; color: var(--text); }
+.quiz mark, .quiz .sentence mark { background: var(--accent-soft); color: var(--on-accent-soft); border-radius: 4px; padding: 0 3px; }
+.quiz .options { display: grid; gap: 6px; }
+.option { font: inherit; cursor: pointer; text-align: start; border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 12px; padding: 7px 12px; transition: border-color .15s; }
+.option:hover { border-color: var(--accent); }
+.verdict { font-weight: 700; }
+.verdict.good { color: var(--v-good); }
+.parts { display: flex; gap: 4px; margin: 8px 0; }
+.parts span { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 5px 4px; border-radius: 12px; background: var(--surface-2); }
+.parts b { font-size: 16px; }
+.parts small { font-size: 11px; color: var(--muted); text-align: center; }
+.parts [data-role="aux"] b, .parts [data-role="pp"] b, .parts [data-role="ing"] b, .parts [data-role="past"] b, .parts [data-role="third"] b, .parts [data-role="base"] b { color: var(--accent-strong); }
+.formula { color: var(--muted); font-size: 13px; }
+.timeline { position: relative; height: 40px; margin: 6px 4px 0; }
+.timeline i { position: absolute; top: 10px; }
+.timeline .axis { left: 0; right: 0; height: 2px; background: var(--border); }
+.timeline .stretch { top: 8px; height: 6px; border-radius: 3px; background: color-mix(in oklch, var(--accent) 55%, transparent); }
+.timeline .moment { top: 5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); }
+.timeline .now { top: 0; width: 2px; height: 22px; margin-left: -1px; background: var(--text); }
+.timeline .label { position: absolute; top: 22px; transform: translateX(-50%); font-size: 11px; color: var(--muted); }
+.quiz-actions { position: sticky; bottom: -16px; display: flex; gap: 6px; margin: 8px 0 -16px; padding: 8px 0 12px; background: var(--surface); }
+.quiz-actions .btn { font-size: 13px; padding: 6px 12px; white-space: nowrap; }
+.quiz-actions .btn.primary { margin-inline-start: auto; }
+.fold { padding: 0 4px 8px; }
+.fold summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-size: 12px; font-weight: 600; color: var(--muted); }
+.fold summary small { margin-inline-start: auto; font-size: 12px; color: var(--accent); }
+.fold summary::after { content: ''; width: 6px; height: 6px; margin: 0 2px 3px 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.fold summary small:empty { margin-inline-start: auto; }
+.fold[open] summary::after { margin-bottom: -3px; transform: rotate(225deg); }
+.fold .tense-picks { padding-top: 4px; }
+.tense-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.tense-picks button { font: inherit; font-size: 13px; cursor: pointer; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); padding: 4px 8px; }
+.tense-picks button[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--on-accent-soft); font-weight: 600; }
 
 /* Copy for Claude */
 .btn.ask { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

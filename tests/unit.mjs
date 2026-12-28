@@ -205,4 +205,44 @@ globalThis.fetch = async () => ({ ok: false, status: 503 });
 await assert.rejects(pronounce('later'));
 assert.equal(store['say:later'], undefined);
 globalThis.fetch = realFetch;
+// A written word that was never heard as such ("20") must not delay the words after it.
+{
+  const [line] = WT.subs.sentences({ events: [{ tStartMs: 0, dDurationMs: 8000, segs: [{ utf8: 'We waited 20 minutes for the bus.' }] }] });
+  const said = [['we', 200], ['waited', 500], ['twenty', 1000], ['minutes', 1500], ['for', 2000], ['the', 2300], ['bus', 2600]];
+  WT.subs.align([line], { events: [{ tStartMs: 0, segs: said.map(([word, at]) => ({ utf8: ` ${word}`, tOffsetMs: at })) }] });
+  assert.deepEqual([3, 4, 5, 6].map((i) => line.times[i]), [1.5, 2, 2.3, 2.6]);
+  assert.ok(line.times[2] > 0.5 && line.times[2] < 1.5);
+}
+
 console.log('All logic checks passed');
+
+// ---- tenses ----
+await load('data/verbs.js');
+await load('src/tenses.js');
+const tenses = globalThis.WT.tenses;
+const PS = 'presentSimple', PC = 'presentContinuous', PP = 'presentPerfect', PT = 'pastSimple';
+const found = (s) => [...new Set(tenses.find(s).map((m) => m.tense))].sort();
+const misses = [
+  ["I've just reached a lot of cool milestones.", [PP]], ["It's kind of been a whirlwind of a year.", [PP]],
+  ['And then with The Whale that was so focused.', []], ["It's not happening, there's no way.", [PC]],
+  ['She runs a small bakery downtown.', [PS]], ['Have you ever seen anything like that?', [PP]],
+  ["I didn't know what to say.", [PT]], ["We've been working on it for two years.", []],
+  ["He's gone home already.", [PP]], ["He's going to love it.", []], ["He's really interesting.", []],
+  ["I think it's been really fun.", [PS, PP]], ['They moved here when I was nine.', [PT]], ['Do you like coffee?', [PS]],
+  ['My mom makes the best food.', [PS]], ['People love that movie.', [PS]], ['I have to go now.', [PS]],
+  ["She's got a new album out.", []], ["I'd never heard of it before that.", []], ['What are you doing tonight?', [PC]],
+  ['I was sitting there and he walked in.', [PT]], ["You'll see what I mean.", [PS]],
+  ['The door is closed.', []], ['I put it on the table yesterday.', [PT]], ['Has she called you?', [PP]],
+  ['It takes a long time to get used to it.', [PS]], ["I've always wanted to do this.", [PP]], ['That changed everything for me.', [PT]],
+  ['Customers queue outside before sunrise.', []], ['Come and taste the difference yourself.', []], ["Sam's car is red.", []]
+].filter(([s, want]) => found(s).join() !== want.sort().join()).map(([s]) => `${s} -> ${found(s)}`);
+assert.deepEqual(misses, []);
+const [reach] = tenses.find("I've just reached a lot of cool milestones.");
+assert.deepEqual([reach.verb, reach.base, reach.tokens, reach.parts.map((p) => p.role)], ["'ve just reached", 'reach', [0, 2], ['aux', 'adverb', 'pp']]);
+assert.deepEqual(tenses.choices(reach), { answer: 'have reached', options: ['have reached', 'reached', 'reach'] });
+assert.equal(tenses.gapped("I've just reached a lot.", reach), 'I ___ just ___ a lot.');
+assert.equal(tenses.choices(tenses.find('She runs a bakery.')[0]).answer, 'runs');
+assert.equal(tenses.choices(tenses.find('My mom makes food.')[0]), null); // no pronoun to agree with
+assert.deepEqual(tenses.locate('Have you ever seen it?', 'have seen'), [0, 3]);
+assert.equal(tenses.fromPhrase('It has been a long year.', 'has been', PP, 'be').verb, 'has been');
+assert.equal(tenses.fromPhrase('It has been a long year.', 'was', PT), null);

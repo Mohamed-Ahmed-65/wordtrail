@@ -3,8 +3,9 @@
   const { subs, send } = globalThis.WT;
 
   const state = {
-    videoId: '', lines: [], source: '', status: 'waiting', index: -1, hideText: false, range: null, sheet: false, blank: -1,
-    prefs: null, marks: {}, saved: new Set(), silent: [], bare: [], ai: false, streak: 0, due: 0
+    videoId: '', lines: [], source: '', status: 'waiting', index: -1, hideText: false, range: null, sheet: false, blank: -1, quiz: -1,
+    prefs: null, marks: {}, saved: new Set(), silent: [], bare: [], ai: false, streak: 0, due: 0,
+    focus: { right: {}, seen: [] } // tense focus: what was understood, and the sentences already asked about
   };
   const listeners = new Set();
   const emit = (what) => listeners.forEach((fn) => { try { fn(what); } catch (e) { console.warn('WordTrail', e); } });
@@ -51,7 +52,7 @@
     counting = null;
     stopClip();
     stopLoop();
-    Object.assign(state, { videoId: id, lines: [], source: '', status: 'waiting', index: -1, hideText: false, sheet: false, blank: -1 });
+    Object.assign(state, { videoId: id, lines: [], source: '', status: 'waiting', index: -1, hideText: false, sheet: false, blank: -1, quiz: -1 });
     segment = null;
     pausedFor = -1;
     tried = {};
@@ -482,8 +483,8 @@
     const current = state.lines[state.index];
     const last = before;
     before = time;
-    // Study mode holds after every sentence; a challenge holds until the gap is filled.
-    const holds = !state.range && (state.prefs.mode === 'study' || (state.prefs.mode === 'play' && state.blank === state.index));
+    // Study mode holds after every sentence; a challenge holds until the gap is filled; a tense question waits too.
+    const holds = !state.range && (state.prefs.mode === 'study' || (state.prefs.mode === 'play' && state.blank === state.index) || state.quiz === state.index);
     if (holds && current && playing() && pausedFor !== state.index &&
         time >= current.end - 0.15 * v.playbackRate && (time < current.end + 0.6 || last < current.end)) {
       pausedFor = state.index;
@@ -511,7 +512,7 @@
     }
     const native = state.prefs?.native;
     Object.assign(state, {
-      prefs: data.prefs, marks: data.marks, saved: new Set(data.saved), silent: data.silent || [], bare: data.bare || [], ai: data.ai, streak: data.streak, due: data.due
+      prefs: data.prefs, marks: data.marks, saved: new Set(data.saved), silent: data.silent || [], bare: data.bare || [], ai: data.ai, streak: data.streak, due: data.due, focus: data.focus
     });
     globalThis.WT.setLang(data.prefs.help === 'en' ? 'en' : data.prefs.uiLang);
     subs.setLevel(data.prefs.level);

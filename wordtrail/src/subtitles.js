@@ -151,6 +151,23 @@
     return lines;
   }
 
+  // A word the automatic captions do not have (a number, a name heard differently) is placed between the
+  // words around it that they do have, by length. Its old estimate must not hold the real times back.
+  function between(line, found) {
+    const sizes = line.text.split(' ').map((token) => token.length + 1);
+    for (let i = 0; i < sizes.length; i++) {
+      if (found.has(i)) continue;
+      let next = i;
+      while (next < sizes.length && !found.has(next)) next++;
+      const from = Math.max(0, i - 1); // the found word before, when there is one
+      const left = i ? line.times[from] : Math.min(line.start, line.times[next] ?? line.start);
+      const right = next < sizes.length ? line.times[next] : Math.max(line.end, left);
+      const whole = sizes.slice(from, next).reduce((sum, n) => sum + n, 0);
+      for (let k = i, gone = i ? sizes[from] : 0; k < next; gone += sizes[k], k++) line.times[k] = left + ((right - left) * gone) / whole;
+      i = next;
+    }
+  }
+
   // Written captions say when a sentence is shown, not when each word is said. The automatic captions of the
   // same video do, so line the two up and take the real times. Sets line.ends where a word was found.
   function align(lines, json) {
@@ -176,15 +193,17 @@
         }
       }
       line.ends = [];
+      const found = new Set();
       for (let i = 0, j = 0; i < tokens.length && j < near.length;) {
         if (tokens[i] === near[j].id) {
           line.times[i] = near[j].start;
           line.ends[i] = near[j].next ?? line.end;
+          found.add(i);
           i++; j++;
         } else if (table[i][j + 1] >= table[i + 1][j]) j++;
         else i++;
       }
-      // Words that were not found stay between their neighbours.
+      if (found.size) between(line, found);
       for (let i = 1; i < line.times.length; i++) line.times[i] = Math.max(line.times[i], line.times[i - 1]);
     }
     return lines;

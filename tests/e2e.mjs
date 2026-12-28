@@ -71,6 +71,10 @@ const server = createServer((req, res) => {
     const content = prompt.includes('only a JSON object') ? JSON.stringify({ meaning: 'مخبز', definition: 'a shop that makes bread', synonyms: 'bread shop, bake house', pos: 'اسم', ipa: 'ˈbeɪkəri', example: 'The bakery opens early.', exampleMeaning: 'المخبز بيفتح بدري.', tip: 'go to the bakery', level: 'B1' })
       : prompt.includes('most useful') ? JSON.stringify([{ word: 'fragrant', meaning: 'ريحته حلوة' }, { word: 'patience', meaning: 'الصبر' }])
       : prompt.includes('probably does not know') ? JSON.stringify([{ word: 'bakery', ar: 'مخبز', en: 'bread shop' }, { word: 'fragrant', ar: 'ريحته حلوة', en: 'smells good' }, { word: 'sunrise', ar: 'الشروق', en: 'early morning' }, { word: 'patience', ar: 'الصبر', en: 'calm waiting' }, { word: 'customers', ar: 'زباين', en: 'buyers' }, { word: 'difference', ar: 'الفرق', en: 'what changes' }])
+      : prompt.includes('presentContinuous') ? JSON.stringify([...prompt.matchAll(/^(\d+)\. (.*)$/gm)].flatMap(([, n, line]) => {
+        const hit = line.match(/\b(runs|smells|queue)\b/);
+        return hit ? [{ n: Number(n), verb: hit[1], base: hit[1].replace(/s$/, ''), tense: 'presentSimple', why: 'This is what happens every day.' }] : [];
+      }))
       : prompt.includes('JSON array') ? JSON.stringify([{ question: 'What does she run?', options: ['A bakery', 'A bank', 'A school', 'A farm'], answer: 0 }])
       : 'إجابة تجريبية';
     res.end(JSON.stringify({ choices: [{ message: { content } }] }));
@@ -344,17 +348,17 @@ try {
   await page.run(`${P}.querySelectorAll('.vocab li')[0].querySelectorAll('.ib')[1].click()`);
   await sleep(400);
   await page.run(`${P}.querySelectorAll('nav button')[2].click()`);
-  await page.run(`${P}.querySelectorAll('.choice')[0].click()`);
+  await page.run(`${P}.querySelectorAll('.choice')[1].click()`);
   await until('gap question', () => page.run(`${P}.querySelector('.quote')?.textContent.includes('_____')`));
   await page.run(`${P}.querySelector('.option').click()`);
   ok('fill the gap marks the answer', await page.run(`!!${P}.querySelector('.option.right')`));
   await page.run(`${P}.querySelector('.ex-head .btn').click()`);
-  await page.run(`${P}.querySelectorAll('.choice')[1].click()`);
+  await page.run(`${P}.querySelectorAll('.choice')[2].click()`);
   await page.run(`{ const a = ${P}.querySelector('textarea'); a.value = 'she runs the bread customers her come'; ${P}.querySelector('.row .btn.primary').click() }`);
   ok('dictation is scored', await page.run(`!!${P}.querySelector('.hit') && !!${P}.querySelector('.miss')`));
   await page.shot('dictation.png');
   await page.run(`${P}.querySelector('.ex-head .btn').click()`);
-  await page.run(`${P}.querySelectorAll('.choice')[3].click()`);
+  await page.run(`${P}.querySelectorAll('.choice')[4].click()`);
   await until('comprehension', () => page.run(`${P}.querySelector('.quote')?.textContent.includes('What does she run')`));
   ok('comprehension questions', true);
   await page.key('Escape', 'Escape');
@@ -796,6 +800,72 @@ try {
   await until('goal', () => app.run(`document.querySelectorAll('.ladder li').length === 5`));
   ok('the goal level changes the road shown', true);
   await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { appearance: 'auto', target: 'B2' } })`);
+  // ---- tense focus ----
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'en', appearance: 'auto', mode: 'watch', focus: '', theme: 'sage' } })`);
+  await page.front();
+  await video('v.pause(); v.playbackRate = 1; v.currentTime = 1.2;');
+  await until('first line again', () => page.run(`${O}.querySelector('.en').textContent.includes('small bakery') && !${O}.querySelector('.en').textContent.includes('___')`));
+  const quiz = `${O}.querySelector('.quiz')`;
+  const openMenu = () => page.run(`if (${O}.querySelector('.menu').hidden) ${B}.querySelector('.wt').click()`);
+  const closeMenu = () => page.run(`if (!${O}.querySelector('.menu').hidden) ${B}.querySelector('.wt').click()`);
+  const tenseChip = (name) => page.run(`${O}.querySelector('.menu .tense-picks [data-tense="${name}"]').click()`);
+  await openMenu();
+  await tenseChip('presentSimple');
+  await until('verb marked', () => page.run(`${O}.querySelector('.tok.vt')?.textContent.startsWith('runs') || false`));
+  ok('the chosen tense is marked on the verb in the sentence', await page.run(`${O}.querySelectorAll('.tok.vt').length === 1`));
+  await sleep(300);
+  await page.shot('focus-menu.png');
+  await closeMenu();
+  await video('await v.play();');
+  await until('question', () => page.run(`!${quiz}.hidden`));
+  ok('at the end of the sentence the video waits and asks what was meant', await video('return v.paused && v.currentTime < 4.8') && await page.run(`${quiz}.querySelectorAll('.option').length === 2`));
+  await sleep(400);
+  await page.shot('focus-ask.png');
+  await page.run(`[...${quiz}.querySelectorAll('.option')].find((o) => o.textContent.includes('regularly')).click()`);
+  await until('structure', () => page.run(`${quiz}.querySelector('.parts') !== null`));
+  ok('the answer shows the structure and a time line', await page.run(`${quiz}.querySelector('.parts small').textContent === 'verb + s' && !!${quiz}.querySelector('.timeline .now') && ${quiz}.querySelector('.verdict').classList.contains('good')`));
+  await sleep(400);
+  await page.shot('focus-answer.png');
+  ok('the answer is read without scrolling', await page.run(`${quiz}.scrollHeight <= ${quiz}.clientHeight + 1`));
+  const met = () => app.run(`chrome.storage.local.get('focus').then((d) => d.focus || null)`);
+  await until('recorded', async () => (await met())?.stats.presentSimple?.right === 1);
+  await page.run(`${quiz}.querySelector('.btn.primary').click()`);
+  ok('Continue plays on', await video('return !v.paused') && await page.run(`${quiz}.hidden`));
+  await video('v.currentTime = 7.6;');
+  await until('line 2 passed', () => video('return v.currentTime > 8.8'));
+  ok('it does not ask again so soon', await page.run(`${quiz}.hidden`));
+  await video('v.pause(); v.currentTime = 5.2;');
+  await openMenu();
+  await tenseChip('presentPerfect'); // a new choice starts counting again
+  await closeMenu();
+  await until('line 2 marked', () => page.run(`${O}.querySelector('.tok.vt')?.textContent.startsWith('smells') || false`));
+  await video('await v.play();');
+  await until('second question', () => page.run(`!${quiz}.hidden`));
+  await page.run(`[...${quiz}.querySelectorAll('.option')].find((o) => o.textContent.includes('still counts')).click()`);
+  await until('wrong answer', () => page.run(`!!${quiz}.querySelector('.verdict:not(.good)')`));
+  await until('kept', () => app.run(`chrome.storage.local.get('words').then((d) => d.words.some((w) => w.tense?.name === 'presentSimple' && w.chunk))`));
+  ok('a sentence answered wrongly goes to review by itself', true);
+  await page.run(`${quiz}.querySelector('header .ib').click()`);
+  await page.run(`[...${P}.querySelectorAll('nav button')].at(-1).click()`);
+  await page.run(`[...${P}.querySelectorAll('.choice')][0].click()`);
+  await until('met list', () => page.run(`${P}.querySelectorAll('.met li').length === 2`));
+  ok('the sentences met are collected under their tense', await page.run(`[...${P}.querySelectorAll('h3')].at(-1).textContent.includes('1 of 2') && ${P}.querySelectorAll('.met mark').length === 2`));
+  await sleep(400);
+  await page.shot('focus-list.png');
+  await app.front();
+  await app.run(`location.hash = '#home'`);
+  await app.run(`(async () => { const { words } = await chrome.storage.local.get('words'); const only = words.filter((w) => w.tense);
+    for (const w of only) Object.assign(w.cards.meaning, { state: 2, due: Date.now() + 90 * 86400000, stability: 90, difficulty: 5 });
+    await chrome.storage.local.set({ words: only }); })()`);
+  await sleep(500);
+  await app.run(`location.hash = '#review'`);
+  await until('form card', () => app.run(`document.querySelector('.flashcard .sentence')?.textContent.includes('___') || false`));
+  ok('in review the verb is left out, with its dictionary form as the cue', await app.run(`document.querySelector('.flashcard .sentence').textContent === 'The fragrant bread ___ wonderful every morning. (smell)'`));
+  await app.shot('focus-review.png');
+  await app.run(`document.querySelector('.flashcard .btn.primary').click()`);
+  await until('form answer', () => app.run(`document.querySelector('.flashcard').textContent.includes('Present simple')`));
+  await app.shot('focus-review-back.png');
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'ar', focus: '' } })`);
   console.log('script errors and warnings:', errors.length ? errors : 'none');
 } catch (e) {
   console.log('FAILED:', e.message);

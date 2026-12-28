@@ -86,19 +86,43 @@ export const forgetVideo = (date, video) => inTurn(async () => {
 export const mark = (list, status) => inTurn(() => setMarks(list, status));
 
 // A chunk is a whole sentence or a phrase, learned as one piece: it has its own cards and no word mark.
-export const saveWord = ({ word, sentence = '', translation = '', card = null, url = '', time = 0, chunk = false }) => inTurn(async () => {
+export const saveWord = ({ word, sentence = '', translation = '', card = null, url = '', time = 0, chunk = false, tense = null }) => inTurn(async () => {
   url = youtube(url);
+  const form = tenseOf(tense) ? { tense: tenseOf(tense) } : {};
   const list = await words();
   const old = list.find((w) => same(w.word, word));
   const entry = old
-    ? { ...old, sentence: sentence || old.sentence, translation: translation || old.translation, card: card || old.card, url: url || old.url, time: time || old.time }
-    : upgrade({ word, sentence, translation, card, url, time, ...(chunk ? { chunk: true } : {}), created: Date.now() });
+    ? { ...old, ...form, sentence: sentence || old.sentence, translation: translation || old.translation, card: card || old.card, url: url || old.url, time: time || old.time }
+    : upgrade({ word, sentence, translation, card, url, time, ...(chunk ? { chunk: true } : {}), ...form, created: Date.now() });
   await chrome.storage.local.set({ words: [entry, ...list.filter((w) => w !== old)] });
   if (!old) {
     if (!chunk) await setMarks([word], 'learning');
     await addToDay('saved', 1);
   }
 });
+
+// ---- tense focus: how often each tense was understood, and the sentences it was met in ----
+
+const TENSE = /^(presentSimple|presentContinuous|presentPerfect|pastSimple)$/;
+const tenseOf = (t) => (t && TENSE.test(t.name) ? { name: t.name, verb: short(t.verb, 80), base: short(t.base, 30) } : null);
+const metSentence = (x) => (x && TENSE.test(x.tense) && typeof x.sentence === 'string' && x.sentence
+  ? { tense: x.tense, verb: short(x.verb, 80), base: short(x.base, 30), sentence: x.sentence.slice(0, 600), url: youtube(x.url), time: seconds(x.time), right: x.right === true, at: seconds(x.at) || Date.now() }
+  : null);
+export const focus = () => read('focus', { stats: {}, items: [] });
+
+export const focusAnswer = (message) => inTurn(async () => {
+  const item = metSentence({ ...message, at: Date.now() });
+  if (!item) return;
+  const all = await focus();
+  const stat = (all.stats[item.tense] ||= { right: 0, wrong: 0 });
+  stat[item.right ? 'right' : 'wrong']++;
+  all.items = [item, ...all.items.filter((x) => x.sentence !== item.sentence || x.tense !== item.tense)].slice(0, 300);
+  await chrome.storage.local.set({ focus: all });
+});
+
+// The sentence becomes a piece to review, remembering which verb it was about.
+export const keepTense = ({ tense, verb, base, sentence, translation, url, time }) =>
+  saveWord({ chunk: true, word: String(sentence), sentence: String(sentence), translation: short(translation, 600), url, time, tense: { name: tense, verb, base } });
 
 // Words picked from a level list: saved with their meaning, no sentence yet.
 export const addWords = (entries) => inTurn(async () => {
@@ -180,7 +204,7 @@ export async function backup() {
   const list = await words();
   const audio = {};
   for (const entry of list.filter((w) => w.audio)) audio[entry.word] = await sound(entry.word);
-  return { app: 'wordtrail', version: 1, saved: new Date().toISOString(), words: list, marks: await marks(), days: await days(), log: await log(), watch: await watch(), placement: await placement(), audio };
+  return { app: 'wordtrail', version: 1, saved: new Date().toISOString(), words: list, marks: await marks(), days: await days(), log: await log(), watch: await watch(), placement: await placement(), focus: await focus(), audio };
 }
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -198,7 +222,7 @@ export const restore = (data) => inTurn(async () => {
     const card = w.card && typeof w.card === 'object'
       ? Object.fromEntries(Object.entries(w.card).filter(([, v]) => typeof v === 'string')) : null;
     const url = youtube(w.url);
-    return { ...base, ...(w.chunk === true ? { chunk: true } : {}), card, url, sentence: text(w.sentence), translation: text(w.translation), time: finite(w.time) ? w.time : 0 };
+    return { ...base, ...(w.chunk === true ? { chunk: true } : {}), ...(tenseOf(w.tense) ? { tense: tenseOf(w.tense) } : {}), card, url, sentence: text(w.sentence), translation: text(w.translation), time: finite(w.time) ? w.time : 0 };
   });
   const sounds = {};
   for (const entry of added) {
@@ -225,8 +249,16 @@ export const restore = (data) => inTurn(async () => {
       (seenVideos[date] ||= {})[id] = { seconds: v.seconds, first: finite(v.first) ? v.first : 0, last: finite(v.last) ? v.last : 0, at: finite(v.at) ? v.at : 0, title: short(v.title, 200), channel: short(v.channel, 100) };
     }
   }
+  const met = await focus();
+  for (const item of (Array.isArray(data.focus?.items) ? data.focus.items : []).map(metSentence).filter(Boolean)) {
+    if (!met.items.some((x) => x.sentence === item.sentence && x.tense === item.tense)) met.items.push(item);
+  }
+  for (const [name, n] of Object.entries(data.focus?.stats || {})) {
+    if (TENSE.test(name) && !met.stats[name] && finite(n?.right) && finite(n?.wrong)) met.stats[name] = { right: n.right, wrong: n.wrong };
+  }
+  met.items = met.items.slice(0, 300);
   await chrome.storage.local.set({
-    watch: seenVideos, ...sounds, words: [...list, ...added], marks: { ...known, ...(await marks()) }, days: allDays, log: history.sort((a, b) => a.t - b.t).slice(-20000)
+    focus: met, watch: seenVideos, ...sounds, words: [...list, ...added], marks: { ...known, ...(await marks()) }, days: allDays, log: history.sort((a, b) => a.t - b.t).slice(-20000)
   });
   return added.length;
 });
