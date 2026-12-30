@@ -265,6 +265,9 @@ try {
   await video('await v.play();');
   await page.run(`${word('bakery')}.click()`);
   ok('word card opens and pauses', await video('return v.paused') && await page.run(`!${O}.querySelector('.card').hidden`));
+  await page.run(`${word('bakery')}.click()`);
+  ok('pressing the same word again puts its card away and goes on playing', await page.run(`${O}.querySelector('.card').hidden`) && await video('return !v.paused'));
+  await page.run(`${word('bakery')}.click()`);
   await page.run(`${O}.querySelector('.card .meaning .btn.primary').click()`);
   await until('meaning', () => page.run(`${O}.querySelector('.card .big')?.textContent === 'a shop that makes bread'`));
   ok('the meaning is in English, with no Arabic on screen', await page.run(`!/[\\u0600-\\u06FF]/.test(${O}.querySelector('.card .meaning').textContent)`));
@@ -596,6 +599,19 @@ try {
   await page.key('KeyB', 'b');
   await until('sentence saved', () => page.run(`${O}.querySelector('.tools .ib:nth-child(2)').classList.contains('on')`));
   ok('B saves the whole sentence', true);
+  // Part of a sentence, from the word card: the word looked up is one end, the next word pressed is the other.
+  await page.run(`${word('queue')}.click()`);
+  await page.run(`${O}.querySelector('.card .part-start').click()`);
+  await page.run(`${O}.querySelector('.card .pk:last-of-type').click()`);
+  const part = await page.run(`[...${O}.querySelectorAll('.card .pk.on')].map((b) => b.textContent).join(' ').replace(/[,;:.!?]+$/, '')`);
+  await page.shot('part-card.png');
+  await page.run(`${O}.querySelector('.card .part-do .btn.primary').click()`);
+  const partKept = () => app.run(`chrome.storage.local.get('words').then((d) => d.words.find((w) => w.chunk && w.word === ${JSON.stringify(part)}))`);
+  await until('card part saved', partKept);
+  await until('card part recorded', async () => (await partKept()).audio);
+  ok('part of a sentence chosen in the card is saved with its sound', /^queue .+ \w+$/.test(part));
+  await app.run(`WT.send({ type: 'deleteWord', word: ${JSON.stringify(part)} })`); // the checks after this count the phrases
+  await page.key('Escape', 'Escape');
   await page.run(`{ const style = ${O}.querySelector('.tools').style; style.opacity = 1; style.transform = 'none'; }`);
   await sleep(700);
   await page.shot('tools.png');
@@ -626,7 +642,7 @@ try {
   const hue = () => page.run(`[getComputedStyle(${P}.querySelector('.panel')).getPropertyValue('--accent'), getComputedStyle(${B}.querySelector('.wt')).color]`);
   const sage = await hue();
   await page.run(`if (${O}.querySelector('.menu').hidden) ${B}.querySelector('.wt').click()`);
-  await until('swatches', () => page.run(`${O}.querySelectorAll('.menu .swatches button').length === 5`));
+  await until('swatches', () => page.run(`${O}.querySelectorAll('.menu .swatches button').length === 11`));
   await page.run(`${O}.querySelector('.menu .swatches [data-theme="ocean"]').click()`);
   await until('ocean', async () => (await hue())[0].includes('245'));
   const ocean = await hue();
@@ -689,7 +705,7 @@ try {
   await app.front();
   await app.scheme('light');
   await app.run(`location.hash = '#settings'`);
-  await until('theme panel', () => app.run(`document.querySelectorAll('.panel .swatches button').length === 5 && document.documentElement.classList.contains('dark')`));
+  await until('theme panel', () => app.run(`document.querySelectorAll('.panel .swatches button').length === 11 && document.documentElement.classList.contains('dark')`));
   await app.run(`document.querySelector('.panel .swatches [data-theme="lavender"]').click()`);
   await until('lavender page', () => app.run(`getComputedStyle(document.documentElement).getPropertyValue('--accent').includes('300') && document.querySelector('.swatches [data-theme="lavender"]').getAttribute('aria-pressed') === 'true'`));
   ok('the settings page picks the theme too', true);
@@ -705,7 +721,7 @@ try {
   await sleep(300);
   await app.shot('t-home.png');
   const pop = await open(base + 'popup.html');
-  await until('popup swatches', () => pop.run(`document.querySelectorAll('.swatches button').length === 5`));
+  await until('popup swatches', () => pop.run(`document.querySelectorAll('.swatches button').length === 11`));
   await pop.shot('t-popup.png');
   ok('the popup has the picker', true);
   ok('the popup has no dropdowns, only segmented buttons', await pop.run(`!document.querySelector('select') && document.querySelectorAll('.seg').length >= 3`));
@@ -750,6 +766,9 @@ try {
   await until('pictures', () => app.run(`[...document.querySelectorAll('.thumb img')].every((i) => i.complete && i.naturalWidth === 640 && i.src.includes('hq720'))`));
   ok('thumbnails fall back from the biggest size to the next sharp one', true);
   await sleep(1300);
+  // The numbers run up to their value: they must get there, and never pass below zero on the way.
+  const figures = await app.run(`[...document.querySelectorAll('.stats .stat strong')].map((n) => n.textContent)`);
+  ok('the history numbers end on their real values', figures.every((n) => /^\d+$/.test(n)) && figures.some((n) => n === '2'));
   await app.shot('h-history.png');
   await app.run(`window.scrollTo(0, 520)`); await sleep(500); await app.shot('h-year.png');
   await app.run(`window.scrollTo(0, document.body.scrollHeight)`); await sleep(500); await app.shot('h-day.png');
@@ -801,6 +820,37 @@ try {
   await app.run(`document.querySelector('.share .save').click()`);
   await until('downloaded', () => existsSync(join(shots, 'downloads', `wordtrail-${TODAY}.png`)));
   ok('Save image downloads the picture', true);
+  await sleep(300);
+  const png = readFileSync(join(shots, 'downloads', `wordtrail-${TODAY}.png`));
+  ok('at twice the size of the preview, so it stays sharp', png.readUInt32BE(16) === 2160);
+  ok('every look is offered as a small picture of this day', await until('previews', () => app.run(`document.querySelectorAll('.share .looks canvas[data-drawn]').length === 7`)));
+
+  // ---- the looks of the card, and a photo of one's own behind it ----
+  const drawn = (what, value) => until(`card ${what} ${value}`, () => app.run(`document.querySelector('.share canvas').dataset.${what} === '${value}'`));
+  await pick('glass'); await drawn('look', 'glass'); await sleep(500); await save('c-glass.png');
+  await app.run(`(async () => {
+    const paper = new OffscreenCanvas(900, 1200); const g = paper.getContext('2d');
+    g.fillStyle = 'tomato'; g.fillRect(0, 0, 900, 1200);
+    const files = new DataTransfer(); files.items.add(new File([await paper.convertToBlob()], 'me.png', { type: 'image/png' }));
+    const input = document.querySelector('.share .photo-file'); input.files = files.files; input.dispatchEvent(new Event('change'));
+  })()`);
+  await drawn('picture', 'own');
+  ok('a photo of one’s own goes behind the card and stays on the device', await app.run(`localStorage.getItem('card-photo').startsWith('data:image/jpeg')`));
+  const corner = () => app.run(`(() => { const [r, g, b] = document.querySelector('.share canvas').getContext('2d').getImageData(540, 320, 1, 1).data; return r > g + 40 && r > b + 40; })()`);
+  ok('and it is really there on the picture', await corner());
+  await pick('night'); await drawn('look', 'night'); await sleep(500); await save('c-night.png');
+  await pick('magazine'); await drawn('look', 'magazine'); await sleep(500); await save('c-photo.png');
+  for (const look of ['trail', 'receipt', 'bento', 'poster']) { await pick(look); await drawn('look', look); await sleep(400); await save(`c-${look}.png`); }
+  ok('all seven looks draw', true);
+  await pick('magazine'); await drawn('look', 'magazine');
+  await app.run(`(() => { const hue = document.querySelector('.share input.hue'); hue.value = 200; hue.dispatchEvent(new Event('input')); })()`);
+  await until('any hue', () => app.run(`JSON.parse(localStorage.getItem('card')).tint === 'h:200'`));
+  await app.run(`document.querySelector('.share .own-colour').click()`);
+  ok('any colour can be chosen, and the look’s own taken back', await app.run(`JSON.parse(localStorage.getItem('card')).tint === ''`));
+  await app.run(`document.querySelector('.share .remove-photo').click()`);
+  await until('photo gone', () => app.run(`document.querySelector('.share canvas').dataset.picture !== 'own'`));
+  ok('the photo can be taken away again', await app.run(`localStorage.getItem('card-photo') === null`));
+  await pick('true');
   await app.key('Escape', 'Escape');
   ok('Escape closes the card', await until('closed', () => app.run(`!document.querySelector('.share-back')`)));
 
@@ -1284,9 +1334,9 @@ try {
   await app.run(`location.hash = '#home'`);
   await sleep(600);
   const quiet = errors.length;
-  await app.run(`(() => { window.realDay = Date.prototype.toLocaleDateString; Date.prototype.toLocaleDateString = () => { throw new Error('broken on purpose'); }; location.hash = '#words'; })()`);
+  await app.run(`(() => { window.realDay = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format'); Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { configurable: true, get() { throw new Error('broken on purpose'); } }); location.hash = '#words'; })()`);
   await until('the failure is said', () => app.run(`!!document.querySelector('#main .error')`));
-  await app.run(`Date.prototype.toLocaleDateString = window.realDay; document.querySelector('#main .btn').click()`);
+  await app.run(`Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', window.realDay); document.querySelector('#main .btn').click()`);
   await until('the page after another try', () => app.run(`document.querySelectorAll('.wordlist li').length > 0`));
   ok('a page that fails says so and offers another try', true);
   await sleep(300);

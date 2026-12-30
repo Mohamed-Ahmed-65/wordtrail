@@ -28,7 +28,13 @@ function poster(source) {
   return image;
 }
 export const locale = () => (WT.lang() === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB');
-export const dateText = (date, options) => date.toLocaleDateString(locale(), options);
+// Building a formatter costs far more than using one, and a year of squares needs hundreds of dates.
+const formats = new Map();
+export function dateText(date, options) {
+  const key = locale() + JSON.stringify(options);
+  if (!formats.has(key)) formats.set(key, new Intl.DateTimeFormat(locale(), options));
+  return formats.get(key).format(date);
+}
 
 export const atNoon = (date = new Date(), offset = 0) => {
   const d = new Date(date);
@@ -159,13 +165,20 @@ let selected = null;
 function count(value) {
   const node = el('strong', { textContent: String(value) });
   if (!value || document.body.classList.contains('calm') || matchMedia('(prefers-reduced-motion: reduce)').matches) return node;
-  const start = performance.now();
+  // Until the first frame the number on the page is the real one, so whatever goes wrong never shows a false count.
+  let start;
+  let waited = 0;
   const step = (now) => {
+    // The page is put together before it is shown: wait for the number to be on it.
+    if (!node.isConnected) {
+      if (start === undefined && waited++ < 120) requestAnimationFrame(step);
+      return;
+    }
+    start ??= now; // a frame's own clock: it can read earlier than performance.now() did
     const p = Math.min(1, (now - start) / 600);
     node.textContent = String(Math.round(value * (1 - (1 - p) ** 3)));
-    if (p < 1 && node.isConnected) requestAnimationFrame(step);
+    if (p < 1) requestAnimationFrame(step);
   };
-  node.textContent = '0';
   requestAnimationFrame(step);
   return node;
 }

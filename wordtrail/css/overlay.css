@@ -121,6 +121,17 @@ kbd { font: 600 11px var(--font); border: 1px solid var(--border); border-radius
 .tools .ib.on { color: var(--sun); }
 .en { user-select: none; }
 .tok { border-radius: 5px; }
+.en { touch-action: none; }
+.said { display: flex; flex-direction: column; align-items: flex-start; }
+.said .sentence { margin-bottom: 0; }
+.said .part-start { margin: 0 0 6px; padding: 2px 0; font-size: 12px; }
+.pickable { line-height: 2.1; }
+.pk { font: inherit; color: inherit; background: transparent; border: 0; border-radius: 6px; padding: 2px 3px; cursor: pointer; }
+.pk:hover { background: var(--surface-2); }
+.pk.on { background: var(--gold-soft); color: var(--text); }
+.part-hint { margin: 4px 0; font-size: 12px; }
+.part-do { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+@media (pointer: coarse) { .pk { padding: 7px 6px; } }
 .tok.sel { background: color-mix(in oklch, var(--v-primary) 28%, transparent); }
 
 .loop { pointer-events: auto; box-sizing: border-box; width: min(100%, 640px); padding: 8px 14px 12px; border-radius: 16px; background: var(--glass); font-size: 13px; }

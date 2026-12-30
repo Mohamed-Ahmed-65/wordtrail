@@ -1,14 +1,15 @@
 /* WordTrail's look, after Material 3. A theme is one hue (--wt-h) plus one for "new to you" (--wt-hint);
-   every colour below is a tone of those two, kept soft on purpose. The hues are listed in src/ui.js. */
+   every colour below is a tone of those two, kept soft on purpose. A theme may ask for a stronger accent
+   (--wt-c); backgrounds and writing stay quiet. The themes are listed in src/ui.js. */
 :host, :root {
   --bg: oklch(97.4% .007 var(--wt-h, 170)); --surface: oklch(99.2% .003 var(--wt-h, 170)); --surface-2: oklch(94.4% .013 var(--wt-h, 170));
   --text: oklch(25% .015 var(--wt-h, 170)); --muted: oklch(47% .022 var(--wt-h, 170)); --border: oklch(87.5% .015 var(--wt-h, 170));
-  --accent: oklch(49% .066 var(--wt-h, 170)); --accent-strong: oklch(40% .06 var(--wt-h, 170)); --on-accent: oklch(99% .005 var(--wt-h, 170));
-  --accent-soft: oklch(91.5% .032 var(--wt-h, 170)); --on-accent-soft: oklch(30% .05 var(--wt-h, 170));
+  --accent: oklch(49% calc(.066 * min(var(--wt-c, 1), 2.4)) var(--wt-h, 170)); --accent-strong: oklch(40% calc(.06 * min(var(--wt-c, 1), 2.4)) var(--wt-h, 170)); --on-accent: oklch(99% .005 var(--wt-h, 170));
+  --accent-soft: oklch(91.5% calc(.032 * min(var(--wt-c, 1), 1.5)) var(--wt-h, 170)); --on-accent-soft: oklch(30% calc(.05 * min(var(--wt-c, 1), 1.8)) var(--wt-h, 170));
   --gold: oklch(77% .085 var(--wt-hint, 85)); --gold-soft: oklch(92.5% .042 var(--wt-hint, 85)); --on-gold: oklch(30% .05 var(--wt-hint, 85));
   --danger: oklch(52% .12 35); --good: oklch(50% .08 150); --info: oklch(54% .08 250);
   /* Over the video it is always dark. */
-  --v-primary: oklch(83% .062 var(--wt-h, 170)); --v-on-primary: oklch(25% .04 var(--wt-h, 170)); --v-container: oklch(34% .042 var(--wt-h, 170));
+  --v-primary: oklch(83% calc(.062 * min(var(--wt-c, 1), 1.8)) var(--wt-h, 170)); --v-on-primary: oklch(25% .04 var(--wt-h, 170)); --v-container: oklch(34% calc(.042 * min(var(--wt-c, 1), 2)) var(--wt-h, 170));
   --v-glass: oklch(18% .008 var(--wt-h, 170) / .9); --v-text: oklch(93% .008 var(--wt-h, 170)); --v-muted: oklch(77% .016 var(--wt-h, 170));
   --v-hint: oklch(86% .065 var(--wt-hint, 85)); --v-good: oklch(84% .08 150); --v-record: oklch(70% .12 25);
   --radius: 16px; --shadow: 0 8px 24px oklch(20% .02 var(--wt-h, 170) / .14);
@@ -18,8 +19,8 @@
   color-scheme: dark;
   --bg: oklch(17.5% .006 var(--wt-h, 170)); --surface: oklch(21.5% .009 var(--wt-h, 170)); --surface-2: oklch(26.5% .012 var(--wt-h, 170));
   --text: oklch(92% .008 var(--wt-h, 170)); --muted: oklch(74% .017 var(--wt-h, 170)); --border: oklch(32% .014 var(--wt-h, 170));
-  --accent: oklch(82% .06 var(--wt-h, 170)); --accent-strong: oklch(87% .052 var(--wt-h, 170)); --on-accent: oklch(26% .04 var(--wt-h, 170));
-  --accent-soft: oklch(32% .034 var(--wt-h, 170)); --on-accent-soft: oklch(91% .038 var(--wt-h, 170));
+  --accent: oklch(82% calc(.06 * min(var(--wt-c, 1), 1.8)) var(--wt-h, 170)); --accent-strong: oklch(87% calc(.052 * min(var(--wt-c, 1), 1.6)) var(--wt-h, 170)); --on-accent: oklch(26% .04 var(--wt-h, 170));
+  --accent-soft: oklch(32% calc(.034 * min(var(--wt-c, 1), 1.8)) var(--wt-h, 170)); --on-accent-soft: oklch(91% calc(.038 * min(var(--wt-c, 1), 1.5)) var(--wt-h, 170));
   --gold: oklch(82% .075 var(--wt-hint, 85)); --gold-soft: oklch(36% .042 var(--wt-hint, 85)); --on-gold: oklch(25% .04 var(--wt-hint, 85));
   --danger: oklch(78% .085 40); --good: oklch(80% .08 150); --info: oklch(77% .065 250);
 }

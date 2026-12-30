@@ -33,6 +33,10 @@
     pen: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z',
     school: 'M12 3 1 9l11 6 9-4.91V17h2V9zM5 13.18v4L12 21l7-3.82v-4L12 17z',
     timer: 'M9 1h6v2H9zm2 13h2V8h-2zm8-6.6 1.4-1.4-1.4-1.4-1.4 1.4A9 9 0 1 0 19 7.4zM12 20a7 7 0 1 1 0-14 7 7 0 0 1 0 14z',
+    home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+    calendar: 'M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z',
+    more: 'M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+    gear: 'M19.14 12.94a7 7 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.48-.41h-3.84a.5.5 0 0 0-.47.41l-.36 2.54a7 7 0 0 0-1.62.94l-2.39-.96a.5.5 0 0 0-.59.22L2.74 8.87a.5.5 0 0 0 .12.61l2.03 1.58a7 7 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32a.5.5 0 0 0 .59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54a.5.5 0 0 0 .48.41h3.84a.5.5 0 0 0 .47-.41l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96a.5.5 0 0 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z',
     trail: 'M5 19a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm7-5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm7-5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z'
   };
 
@@ -152,22 +156,26 @@
     return { host, root };
   }
 
-  // Each theme: its hue and the hue for "new to you". css/theme.css turns them into every colour.
-  const THEMES = { sage: [170, 85], ocean: [245, 80], lavender: [300, 75], rose: [5, 80], sand: [70, 190] };
+  // Each theme: its hue, the hue for "new to you", and how strong the colour is (1 is the soft one).
+  // css/theme.css turns them into every colour.
+  const THEMES = {
+    sage: [170, 85], ocean: [245, 80], lavender: [300, 75], rose: [5, 80], sand: [70, 190],
+    blue: [257, 80, 2.4], indigo: [285, 85, 2.3], teal: [200, 75, 1.4], berry: [350, 85, 2.1], tangerine: [52, 250, 2], graphite: [260, 85, .2]
+  };
 
   // Set once on the page; the shadow roots inherit it.
   function paint(name) {
-    const [hue, hint] = THEMES[name] || THEMES.sage;
+    const [hue, hint, strength = 1] = THEMES[name] || THEMES.sage;
     let style = document.getElementById('wordtrail-theme');
     if (!style) (document.head || document.documentElement).append(style = el('style', { id: 'wordtrail-theme' }));
-    const css = `html { --wt-h: ${hue}; --wt-hint: ${hint}; }`;
+    const css = `html { --wt-h: ${hue}; --wt-hint: ${hint}; --wt-c: ${strength}; }`;
     if (style.textContent !== css) style.textContent = css;
   }
 
-  const swatches = (chosen, pick) => el('div', { className: 'swatches', role: 'group', 'aria-label': WT.t('theme') }, Object.entries(THEMES).map(([name, [hue]]) => {
+  const swatches = (chosen, pick) => el('div', { className: 'swatches', role: 'group', 'aria-label': WT.t('theme') }, Object.entries(THEMES).map(([name, [hue, , strength = 1]]) => {
     const label = WT.t(`th_${name}`);
     const swatch = el('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(chosen === name), 'data-theme': name, onclick: () => pick(name) });
-    swatch.style.background = `oklch(68% .085 ${hue})`;
+    swatch.style.background = `oklch(68% ${Math.min(.085 * strength, .17).toFixed(3)} ${hue})`;
     return swatch;
   }));
 

@@ -35,17 +35,30 @@ export function answer(card, rating, retention, now = Date.now()) {
 export const dayStart = (time) => new Date(time).setHours(0, 0, 0, 0);
 export const dayEnd = (time) => new Date(time).setHours(23, 59, 59, 999);
 
+// Whether the word stands on its own in the sentence, not inside a longer one. Done by looking at the
+// letters on each side: compiling a pattern for every word made every page slow with a long list.
+const LETTER = /\p{L}/u;
+function stands(word, sentence) {
+  const find = word.toLowerCase();
+  const text = sentence.replace(/’/g, "'").toLowerCase();
+  for (let at = text.indexOf(find); at >= 0; at = text.indexOf(find, at + 1)) {
+    if (!LETTER.test(text[at - 1] || '') && !LETTER.test(text[at + find.length] || '')) return true;
+  }
+  return false;
+}
+
 // A gap card needs the word in its sentence; a listening card needs a sentence to hear.
 // For a chunk the gap card asks for the whole piece from its first letters.
-const usable = (entry, type) => type === 'meaning' || (type === 'listening' ? Boolean(entry.sentence) : entry.chunk ||
-  new RegExp(`(^|[^\\p{L}])${entry.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\p{L}]|$)`, 'iu').test(entry.sentence.replace(/’/g, "'")));
+const usable = (entry, type) => type === 'meaning' || (type === 'listening' ? Boolean(entry.sentence) : entry.chunk || stands(entry.word, entry.sentence));
 
 /**
  * What to study now: learning cards that are due, then reviews and new cards within today's limits.
  * Only one card of a word per day (except while it is being learned), as Anki does with sibling cards.
  */
 export function queue(words, log, prefs, now = Date.now()) {
-  const today = log.filter((entry) => entry.t >= dayStart(now));
+  const from = dayStart(now);
+  const till = dayEnd(now);
+  const today = log.filter((entry) => entry.t >= from);
   const seenToday = new Map(today.map((entry) => [entry.word, entry.type]));
   let newLeft = Math.max(0, prefs.newPerDay - today.filter((e) => e.state === STATE.new).length);
   let reviewLeft = Math.max(0, prefs.reviewsPerDay - today.filter((e) => e.state === STATE.review).length);
@@ -65,7 +78,7 @@ export function queue(words, log, prefs, now = Date.now()) {
       }
       const sibling = seenToday.has(entry.word) && seenToday.get(entry.word) !== type;
       if (sibling || taken.has(entry.word)) continue;
-      if (card.state === STATE.review && card.due <= dayEnd(now)) { reviews.push(item); taken.add(entry.word); }
+      if (card.state === STATE.review && card.due <= till) { reviews.push(item); taken.add(entry.word); }
       else if (card.state === STATE.new) { fresh.push(item); taken.add(entry.word); }
     }
   }

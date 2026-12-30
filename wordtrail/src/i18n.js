@@ -75,6 +75,8 @@
     repeatPart: ['كرّر جزء من الفيديو', 'Repeat a part'], repeatLine: ['كرّر الجملة (R)', 'Repeat this sentence (R)'], stopRepeat: ['وقّف التكرار', 'Stop repeating'],
     loopStart: ['بداية الجزء', 'Start of the part'], loopEnd: ['نهاية الجزء', 'End of the part'], speed: ['السرعة', 'Speed'],
     saveLine: ['احفظ الجملة (B)', 'Save the sentence (B)'], saveSentence: ['احفظ الجملة', 'Save sentence'], savePart: ['احفظ الجزء ده', 'Save this part'],
+    cancel: ['إلغاء', 'Cancel'], partPick: ['احفظ جزء منها', 'Save part of it'], hearPart: ['اسمعه', 'Hear it'],
+    partHint: ['دوس على آخر كلمة في الجزء', 'Press the last word of the part'], partAgain: ['دوس على كلمة عشان تبدأ من جديد', 'Press a word to start again'],
     chunkTag: ['جملة', 'Chunk'], askChunk: ['معناها إيه؟ قولها بصوتك.', 'What does it mean? Say it aloud.'], askRebuild: ['قول الجملة كاملة من أول حروفها', 'Say the whole piece from its first letters'],
 
     showPanel: ['النص جنب الفيديو', 'Transcript beside the video'],
@@ -90,7 +92,7 @@
     videoUntitled: ['فيديو من غير اسم', 'Untitled video'],
 
     // levels
-    myLevel: ['مستواي', 'My level'], yourLevel: ['مستواك', 'Your level'],
+    more: ['المزيد', 'More'], myLevel: ['مستواي', 'My level'], yourLevel: ['مستواك', 'Your level'],
     levelMeans: ['الترجمة بتعلّم لك على الكلمات اللي أعلى من المستوى ده.', 'Captions point out words above this level.'],
     notTested: ['ده تقدير مبدئي. اعمل الاختبار (دقيقتين) عشان يبقى مستواك إنت.', 'This is a starting guess. Take the two-minute test to make it yours.'],
     takeTest: ['اختبر مستواك', 'Test my level'], testAgain: ['اختبر تاني', 'Test again'], inviteTest: ['اعرف مستواك في دقيقتين، والكلمات الجديدة هتتظبط عليه.', 'Find your level in two minutes; new words will follow it.'],
@@ -140,11 +142,23 @@
     saveImage: ['احفظ الصورة', 'Save image'], copyImage: ['انسخ الصورة', 'Copy image'], shareImage: ['شارك…', 'Share…'],
     imageSaved: ['اتحفظت في التنزيلات.', 'Saved to your downloads.'], imageCopied: ['اتنسخت. الزقها في أي مكان.', 'Copied. Paste it anywhere.'],
     cardMinutes: ['دقيقة إنجليزي', 'minutes of English'],
+    cardLookLabel: ['الستايل', 'Style'], look_magazine: ['مجلة', 'Magazine'], look_glass: ['زجاج', 'Glass'], look_night: ['ليلي', 'Night'],
+    cardPicture: ['الصورة', 'Picture'], pic_own: ['صورتي', 'My photo'], pic_video: ['من الفيديو', 'From the video'], pic_none: ['من غير', 'None'],
+    addPhoto: ['ارفع صورة', 'Add a photo'], changePhoto: ['غيّر الصورة', 'Change photo'], removePhoto: ['شيل صورتي', 'Remove my photo'],
+    photoNote: ['صورتك بتفضل على جهازك. وممكن تسحبها وترميها على الكارت.', 'Your photo stays on this device. You can also drop it onto the card.'],
+    photoBad: ['معرفتش أفتح الصورة دي. جرّب JPG أو PNG.', 'That picture could not be opened. Try a JPG or a PNG.'],
+    photoFilter: ['فلتر', 'Filter'], pf_plain: ['زي ما هي', 'As it is'], pf_mono: ['أبيض وأسود', 'Black and white'], pf_tint: ['بلون الكارت', 'In the card’s colour'],
+    photoPlace: ['مكانها', 'Position'], photoDim: ['تعتيم', 'Dimming'], photoBlur: ['ضبابية', 'Blur'],
+    cardColour: ['اللون', 'Colour'], colorAuto: ['لون الستايل', 'The style’s own'], anyColor: ['أي لون تختاره', 'Any colour'], cardBest: ['أعلى يوم {n} د', 'best {n} min'],
+    look_trail: ['المسار', 'Trail'], look_receipt: ['إيصال', 'Receipt'], look_bento: ['بنتو', 'Bento'], look_poster: ['بوستر', 'Poster'],
+    cardTrailTitle: ['طريق النهارده', 'Today’s trail'], cardNewWords: ['{n} كلمات جديدة', '{n} new words'], cardNewWord1: ['كلمة جديدة', '1 new word'],
+    cardTotal: ['الإجمالي', 'TOTAL'], cardStamp: ['تم الهدف', 'Goal reached'],
     cardMore: ['و{n} كمان', 'and {n} more'], cardFooter: ['بتعلّم الإنجليزي من اللي بتفرج عليه', 'English, learnt from what I watch'],
 
     theme: ['الثيم', 'Theme'], appearance: ['المظهر', 'Appearance'],
     ap_auto: ['تلقائي', 'Auto'], ap_light: ['فاتح', 'Light'], ap_dark: ['غامق', 'Dark'],
     th_sage: ['مريمية', 'Sage'], th_ocean: ['بحر', 'Ocean'], th_lavender: ['لافندر', 'Lavender'], th_rose: ['وردي', 'Rose'], th_sand: ['رملي', 'Sand'],
+    th_blue: ['أزرق', 'Blue'], th_indigo: ['نيلي', 'Indigo'], th_teal: ['فيروزي', 'Teal'], th_berry: ['توتي', 'Berry'], th_tangerine: ['برتقالي', 'Tangerine'], th_graphite: ['جرافيت', 'Graphite'],
 
     // sound
     taping: ['بسجّل الصوت للكروت…', 'Recording the sound for your cards…'], fromVideo: ['صوت من الفيديو', 'Sound from the video'],
@@ -162,7 +176,7 @@
     askListening: ['اسمع الجملة. فهمتها؟', 'Listen to the sentence. Did you get it?'], playAgain: ['اسمع تاني', 'Play again'],
     qNew: ['جديدة', 'New'], qLearning: ['بتتعلّم', 'Learning'], qReview: ['مراجعة', 'Review'],
     done: ['خلصت النهارده', 'Done for today'], doneCount: ['راجعت {n} كارت في الجلسة دي', 'You reviewed {n} cards this session'],
-    showHint: ['مسطرة أو 1–4 من الكيبورد', 'Space, then 1–4 on the keyboard'],
+    kbListen: ['اسمع', 'listen'], kbTurn: ['اقلب', 'turn'], swipeHint: ['اسحب الكارت: يمين «تاني»، شمال «كويس»', 'Swipe the card: left for Again, right for Good'],
     dueNow: ['كروت النهارده', 'cards today'], retentionStat: ['نسبة التذكّر', 'retention'], watchedTotal: ['ساعة إنجليزي', 'hours of English'],
     cardsByState: ['كروتك', 'Your cards'], young: ['صغيرة', 'Young'], mature: ['ثابتة', 'Mature'],
     reviews30: ['المراجعات في آخر 30 يوم', 'Reviews, last 30 days'], forecast14: ['المستحق في الـ14 يوم الجايين', 'Due in the next 14 days'],
@@ -256,7 +270,13 @@
     askForm: ['قول الجملة بالشكل الصح للفعل', 'Say the sentence with the verb in the right form'],
     askWhy: ['ليه الزمن ده هنا؟ الكلام عن إمتى؟', 'Why this tense? When is it about?'],
     wayVideo: ['من الفيديو', 'Video'], wayListen: ['اسمع', 'Listen'], waySlow: ['ببطء', 'Slow'],
-    wayDictionary: ['القاموس', 'Dictionary'], wayRepeat: ['كرّر', 'Repeat']
+    wayDictionary: ['القاموس', 'Dictionary'], wayRepeat: ['كرّر', 'Repeat'],
+
+    // the flashcard
+    aiTitle: ['بالذكاء الاصطناعي', 'With AI'], aiExplain: ['اشرحها', 'Explain it'], aiExamples: ['أمثلة تانية', 'More examples'],
+    aiMemory: ['إزاي أفتكرها؟', 'How to remember it'], aiAsk: ['اسأل', 'Ask'], aiRule: ['اشرح القاعدة', 'Explain the grammar'],
+    aiAskHint: ['اسأل أي حاجة عنها…', 'Ask anything about it…'], aiSend: ['ابعت', 'Send'], flipBack: ['اقلب الكارت', 'Turn the card'],
+    cardMotion: ['حركة قلب الكارت', 'Card flip animation'], kMeaning: ['المعنى', 'Meaning'], kListen: ['استماع', 'Listening'], kCloze: ['أكمل', 'Fill in'], kChunk: ['عبارة', 'Phrase'], kTense: ['الزمن', 'Tense']
   };
 
   let lang = 'ar';

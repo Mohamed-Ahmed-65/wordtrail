@@ -1,6 +1,6 @@
 // The day card: choose what goes on it, see exactly the picture that will be shared, then save, copy or share it.
 import { cardData } from './card-data.js';
-import { drawCard, SHAPES, SECTIONS } from './card-draw.js';
+import { drawCard, orderFor, SHAPES, SECTIONS, LOOKS, PICTURES } from './card-draw.js';
 
 const WT = globalThis.WT;
 const { el, t, icon, iconButton } = WT;
@@ -12,7 +12,12 @@ const stored = (key) => {
 };
 
 // How the card looks is remembered for every day; the note and what was left out belong to one day.
-const LOOK = ['shape', 'lang', 'density', 'order', 'off', 'title'];
+const LOOK = ['shape', 'lang', 'density', 'order', 'off', 'title', 'look', 'tint', 'dark', 'picture', 'filter', 'dim', 'blur', 'focus'];
+// One's own photo stays on this device, shrunk to what a card needs.
+const PHOTO = 'card-photo';
+const photo = () => localStorage.getItem(PHOTO) || '';
+const FILTERS = ['plain', 'mono', 'tint'];
+const within = (value, most, fallback) => (Number.isFinite(value) ? Math.min(most, Math.max(0, value)) : fallback);
 function remember(options, day) {
   localStorage.setItem('card', JSON.stringify(Object.fromEntries(LOOK.map((name) => [name, options[name]]))));
   const days = stored('card-day');
@@ -25,7 +30,16 @@ function recall(day, data) {
   const look = stored('card');
   const own = stored('card-day')[day] || {};
   const order = Array.isArray(look.order) ? look.order.filter((id) => SECTIONS.includes(id)) : [];
+  const style = Object.hasOwn(LOOKS, look.look) ? look.look : 'magazine';
   return {
+    look: style,
+    tint: typeof look.tint === 'string' ? look.tint : '',
+    picture: PICTURES.includes(look.picture) ? look.picture : photo() ? 'own' : 'video',
+    photo: photo(),
+    filter: FILTERS.includes(look.filter) ? look.filter : 'plain',
+    dim: within(look.dim, 80, 35),
+    blur: within(look.blur, 40, 0),
+    focus: within(look.focus, 100, 50),
     shape: look.shape in SHAPES ? look.shape : 'full',
     lang: look.lang === 'ar' || look.lang === 'en' ? look.lang : WT.lang(),
     density: look.density === 'compact' ? 'compact' : 'comfy',
@@ -35,8 +49,7 @@ function recall(day, data) {
     title: typeof look.title === 'string' ? look.title : '',
     note: typeof own.note === 'string' ? own.note : '',
     hidden: Array.isArray(own.hidden) ? own.hidden : [],
-    theme: data.prefs.theme,
-    dark: document.documentElement.classList.contains('dark')
+    dark: typeof look.dark === 'boolean' ? look.dark : LOOKS[style].dark
   };
 }
 
@@ -91,13 +104,37 @@ export function openCard(day, data) {
     canvas.dataset.sections = made.sections.join(',');
     canvas.dataset.shown = JSON.stringify(made.shown);
     canvas.dataset.total = JSON.stringify(made.total);
-    canvas.dataset.ready = `${options.shape}-${options.theme}-${options.dark}-${options.lang}-${options.density}`;
+    canvas.dataset.look = options.look;
+    canvas.dataset.picture = made.picture;
+    canvas.dataset.ready = `${options.shape}-${Object.hasOwn(WT.THEMES, options.tint) ? options.tint : data.prefs.theme}-${options.dark}-${options.lang}-${options.density}`;
     if (!reduced()) canvas.animate([{ opacity: first ? 0 : 0.55, transform: first ? 'translateY(12px)' : 'none' }, { opacity: 1, transform: 'none' }], { duration: first ? 320 : 220, easing: EASE });
+  }
+
+  // Each look, drawn small from this very day; one after another, so the card itself never waits for them.
+  let shots = 0;
+  let later = null;
+  function previews() {
+    clearTimeout(later);
+    later = setTimeout(async () => {
+      const mine = ++shots;
+      for (const button of dialog.querySelectorAll('.looks button')) {
+        const look = button.dataset.value;
+        const sheet = document.createElement('canvas');
+        // drawn at the size it is shown, and with a breath between them so the dialog never stutters
+        await new Promise((next) => setTimeout(next));
+        await drawCard(sheet, info, { ...options, look, shape: 'post', scale: 0.2, dark: look === options.look ? options.dark : LOOKS[look].dark });
+        if (mine !== shots || !back.isConnected) return;
+        const small = button.querySelector('canvas');
+        small.getContext('2d').drawImage(sheet, 0, 0, small.width, small.height);
+        small.dataset.drawn = 'yes';
+      }
+    }, 500);
   }
 
   function set(patch, wait = 0) {
     Object.assign(options, patch);
     remember(options, info.key);
+    previews();
     status.textContent = '';
     clearTimeout(waiting);
     if (wait) waiting = setTimeout(draw, wait);
@@ -111,16 +148,71 @@ export function openCard(day, data) {
     group.append(...choices.map(([value, text]) => el('button', {
       type: 'button', textContent: text, 'data-value': String(value), 'data-for': name, 'aria-pressed': String(options[name] === value),
       onclick: () => {
-        group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === String(value))));
         set({ [name]: value });
+        sync();
       }
     })));
     return el('div', { className: 'group' }, el('span', { textContent: label }), group);
   };
+  // Buttons and controls follow the choices, however they were made.
+  function sync() {
+    for (const b of dialog.querySelectorAll('[data-for]')) b.setAttribute('aria-pressed', String(String(options[b.dataset.for]) === b.dataset.value));
+    pictureRows();
+  }
 
+  // ---- the colour: the look's own, one of the app's themes, or any hue at all ----
   const themes = el('div', {});
-  const drawThemes = () => themes.replaceChildren(WT.swatches(options.theme, (theme) => { set({ theme }); drawThemes(); }));
+  const own = el('button', { type: 'button', className: 'btn small own-colour', textContent: t('colorAuto'), onclick: () => { set({ tint: '' }); drawThemes(); } });
+  const hue = el('input', {
+    type: 'range', className: 'hue', min: 0, max: 359, 'aria-label': t('anyColor'),
+    value: /^h:/.test(options.tint) ? options.tint.slice(2) : LOOKS[options.look].hue[0],
+    oninput: () => { set({ tint: `h:${hue.value}` }, 60); drawThemes(); }
+  });
+  function drawThemes() {
+    themes.replaceChildren(WT.swatches(options.tint, (tint) => { set({ tint }); drawThemes(); }));
+    own.setAttribute('aria-pressed', String(!options.tint));
+  }
   drawThemes();
+
+  // ---- the picture behind: one's own, the video's, or none ----
+  const file = el('input', { type: 'file', accept: 'image/*', hidden: true, className: 'photo-file', onchange: () => { takePhoto(file.files[0]); file.value = ''; } });
+  async function takePhoto(chosen) {
+    if (!chosen) return;
+    try {
+      const bitmap = await createImageBitmap(chosen);
+      const scale = Math.min(1, 2600 / Math.max(bitmap.width, bitmap.height)); // enough for the card at twice its size
+      const small = document.createElement('canvas');
+      small.width = Math.round(bitmap.width * scale);
+      small.height = Math.round(bitmap.height * scale);
+      small.getContext('2d').drawImage(bitmap, 0, 0, small.width, small.height);
+      localStorage.setItem(PHOTO, small.toDataURL('image/jpeg', 0.9));
+    } catch {
+      status.textContent = t('photoBad');
+      return;
+    }
+    set({ photo: photo(), picture: 'own' });
+    sync();
+  }
+  const slider = (label, name, most) => {
+    const input = el('input', { type: 'range', min: 0, max: most, value: options[name], 'data-slider': name, oninput: () => set({ [name]: Number(input.value) }, 60) });
+    return el('label', { className: 'slide' }, el('span', { textContent: label }), input);
+  };
+  const upload = el('button', { type: 'button', className: 'btn small upload', onclick: () => file.click() });
+  const remove = el('button', { type: 'button', className: 'btn small remove-photo', textContent: t('removePhoto'), onclick: () => { localStorage.removeItem(PHOTO); set({ photo: '', picture: 'video' }); sync(); } });
+  let filters = null;
+  const focus = slider(t('photoPlace'), 'focus', 100);
+  const dim = slider(t('photoDim'), 'dim', 80);
+  const blur = slider(t('photoBlur'), 'blur', 40);
+  function pictureRows() {
+    upload.textContent = t(options.photo ? 'changePhoto' : 'addPhoto');
+    remove.hidden = !options.photo;
+    const any = options.picture !== 'none';
+    filters.hidden = !any;
+    focus.hidden = !any;
+    dim.hidden = !any && options.look !== 'glass';
+    blur.hidden = !any || options.look !== 'glass';
+    if (['magazine', 'receipt', 'bento'].includes(options.look)) dim.hidden = true; // these print the picture as it is
+  }
 
   const title = el('input', { type: 'text', className: 'card-name', maxLength: 60, value: options.title, placeholder: t('cardNamePlace'), dir: 'auto', oninput: () => set({ title: title.value }, 250) });
   const note = el('textarea', { className: 'card-note', rows: 2, maxLength: 500, value: options.note, placeholder: t('cardNotePlace'), dir: 'auto', oninput: () => set({ note: note.value }, 250) });
@@ -195,12 +287,21 @@ export function openCard(day, data) {
     glide(list, () => (after ? over.after(dragged) : over.before(dragged)));
   });
   list.addEventListener('drop', (event) => event.preventDefault());
-  list.append(...options.order.filter((id) => hasSomething(id, info)).map(section));
-  arrows();
+  // a look may put the sections in an order of its own
+  function arrange() {
+    list.replaceChildren(...orderFor(options.look, options.order).filter((id) => hasSomething(id, info)).map(section));
+    arrows();
+  }
+  arrange();
 
   // ---- out of the browser ----
 
-  const png = () => new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t('imageFailed')))), 'image/png'));
+  // What leaves the dialog is the same card painted at twice the size, so it stays sharp on any screen.
+  const png = async () => {
+    const large = document.createElement('canvas');
+    await drawCard(large, info, { ...options, scale: 2 });
+    return new Promise((resolve, reject) => large.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t('imageFailed')))), 'image/png'));
+  };
   const name = `wordtrail-${info.key}.png`;
   const act = async (work, done) => {
     try {
@@ -220,16 +321,37 @@ export function openCard(day, data) {
   const canShare = Boolean(navigator.canShare?.({ files: [new File([new Blob()], name, { type: 'image/png' })] }));
   const button = (text, onclick, kind = '') => el('button', { type: 'button', className: `btn ${kind}`, textContent: text, onclick });
 
+  const gallery = el('div', { className: 'looks', role: 'group', 'aria-label': t('cardLookLabel') }, Object.keys(LOOKS).map((look) => el('button', {
+    type: 'button', 'data-value': look, 'data-for': 'look', 'aria-pressed': String(options.look === look),
+    onclick: () => {
+      // a look comes with the appearance it was made for, which can then be changed
+      set({ look, dark: LOOKS[look].dark });
+      sync();
+      hue.value = /^h:/.test(options.tint) ? options.tint.slice(2) : LOOKS[look].hue[0];
+      arrange();
+    }
+  }, el('canvas', { width: 216, height: 270, 'aria-hidden': 'true' }), el('span', { textContent: t(`look_${look}`) }))));
+
+  filters = segment(t('photoFilter'), 'filter', FILTERS.map((v) => [v, t(`pf_${v}`)]));
+  const pictureGroup = el('div', { className: 'group picture' },
+    segment(t('cardPicture'), 'picture', PICTURES.map((v) => [v, t(`pic_${v}`)])),
+    el('div', { className: 'row' }, upload, remove, file),
+    el('p', { className: 'muted small', textContent: t('photoNote') }),
+    filters, focus, dim, blur);
+  pictureRows();
+
   const controls = el('div', { className: 'controls' },
     el('header', {}, el('h2', { textContent: t('cardTitle') }), iconButton('close', t('close'), () => close())),
     el('p', { className: 'muted small', textContent: t('cardNote') }),
+    el('div', { className: 'group' }, el('span', { textContent: t('cardLookLabel') }), gallery),
+    pictureGroup,
     segment(t('shape'), 'shape', Object.keys(SHAPES).map((v) => [v, t(`sh_${v}`)])),
     fits,
     segment(t('appearance'), 'dark', [[false, t('ap_light')], [true, t('ap_dark')]]),
     el('div', { className: 'pair' },
       segment(t('cardLang'), 'lang', [['ar', 'عربي'], ['en', 'English']]),
       segment(t('density'), 'density', [['comfy', t('dn_comfy')], ['compact', t('dn_compact')]])),
-    el('div', { className: 'group' }, el('span', { textContent: t('theme') }), themes),
+    el('div', { className: 'group colour' }, el('span', { textContent: t('cardColour') }), themes, hue, el('div', { className: 'row' }, own)),
     el('div', { className: 'group' }, el('span', { textContent: t('sections') }), el('p', { className: 'muted small', textContent: t('sectionsHint') }), list),
     el('label', { className: 'group' }, el('span', { textContent: t('cardName') }), title),
     el('label', { className: 'group' }, el('span', { textContent: t('myNote') }), note),
@@ -260,10 +382,17 @@ export function openCard(day, data) {
       (event.shiftKey ? stops.at(-1) : stops[0]).focus();
     }
   }
+  // a photo can also be dragged onto the card
+  preview.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
+  preview.addEventListener('drop', (event) => {
+    event.preventDefault();
+    takePhoto([...event.dataTransfer.files].find((f) => f.type.startsWith('image/')));
+  });
   back.addEventListener('pointerdown', (event) => { if (event.target === back) close(); });
   document.addEventListener('keydown', onKey, true);
   addEventListener('hashchange', close);
   document.body.append(back);
   controls.querySelector('.save').focus({ preventScroll: true });
   draw();
+  previews();
 }

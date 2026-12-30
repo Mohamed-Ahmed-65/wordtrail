@@ -84,7 +84,8 @@ export function cardData(day, data) {
     habit: Math.round(habit(days, prefs.goal, day.date).strength * 100),
     split,
     watched,
-    words: day.saved.filter((w) => !w.chunk).map((w) => ({ id: `v:${w.word}`, word: w.word, meaning: w.card?.meaning || '', definition: w.card?.definition || '' })),
+    words: day.saved.filter((w) => !w.chunk).map((w) => ({ id: `v:${w.word}`, word: w.word, video: w.url?.match(/[?&#]v=([\w-]+)/)?.[1] || '', // the video it was met in
+       meaning: w.card?.meaning || '', definition: w.card?.definition || '' })),
     sentences: day.saved.filter((w) => w.chunk).map((w) => ({ id: `s:${w.word}`, sentence: w.word, translation: w.translation || '' })),
     reviews: {
       count: day.reviewed,

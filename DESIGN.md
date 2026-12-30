@@ -8,6 +8,13 @@ themes:
   lavender: [300, 75]
   rose: [5, 80]
   sand: [70, 190]
+  # a third number makes the accent stronger (1 when left out); backgrounds and writing stay quiet
+  blue: [257, 80, 2.4]
+  indigo: [285, 85, 2.3]
+  teal: [200, 75, 1.4]
+  berry: [350, 85, 2.1]
+  tangerine: [52, 250, 2]
+  graphite: [260, 85, 0.2]
 typography:
   body:
     fontFamily: "Segoe UI, Noto Sans Arabic, system-ui, sans-serif"
@@ -61,7 +68,19 @@ One small dialog: what, how long, when, one solid button. A timer is the quiet s
 
 The history page reads top to bottom: the habit (today's ring, strength, stage, 90-day curve), the week, one day with its videos and their thumbnails, then the year; choosing a square in the year scrolls up to that day. Gold marks a goal that was reached. Entrances play when the page is opened, never on a live redraw. 
 
-The day card is a report of one day drawn on a canvas in the chosen theme, previewed exactly as it will be shared. Width 1080; four sizes of text; each section on a rounded panel of its own. The day's summary is the one panel in the theme's deep colour, with light writing and gold for the goal; its three figures and the review figures sit on tiles. Posters stand in a shelf, videos in rows, words in two columns; what was added by hand shows its kind's icon. `Full` is as long as the day and drops nothing; post, story and square keep their size, give every section a line first and say how much more there is.
+The day card is a report of one day drawn on a canvas, previewed exactly as it will be shared. Width 1080, and painted at twice that size when saved, copied or shared (posters are fetched in their large size). It comes in seven looks, shown as small pictures of the day itself, each with its own colour that any theme or any hue can replace (colours are still derived in oklch from a hue, never written as hex):
+
+- **Magazine** (red, on cream paper): a heavy masthead, the picture across two thirds with a column of colour for the streak, an enormous figure, rules instead of panels, numbered rows, words in italic serif. Arabic stays in the plain family, bold at most.
+- **Glass** (lime, over the photo): frosted panes, readings in columns, a bar for each thing's share of the time, the week as a line.
+- **Night** (blue): a large light figure with a glowing ring, pills, tiles, the week as capsules filling up, light along the bottom.
+- **Trail** (green): what was watched as stops on a dotted path that changes sides, each with the words met there, a flag at the end.
+- **Receipt** (red, on a torn slip): monospaced, leaders to each figure, a total, a stamp once the goal is met, a barcode made of the date.
+- **Bento** (violet): rounded tiles of different sizes, the picture one of them.
+- **Poster** (violet): one huge figure, a band of colour edge to edge, the words as large as the line allows with every other one in outline.
+
+A look that builds differently lives in `card-more.js`. A look may lead with another section (the poster's words follow the figure) until the reader moves one.
+
+The picture behind is one's own photo (kept on the device), else the thumbnail of what took most of the day, or none; it can be black and white or tinted, moved up and down, dimmed and (on glass) blurred. `Full` is as long as the day and drops nothing; post, story and square keep their size, make the picture smaller first, then give every section a line and say how much more there is.
 
 ## Films and series
 
@@ -84,6 +103,10 @@ Read top to bottom: the word; the ways of hearing it as one named group; its sen
 - Don't add a second caption line.
 - Don't use emoji as icons.
 
+## Navigation and sizes
+
+One list, three shapes: a labelled sidebar from 1100 px; a slim rail, icon over name, from 700 px; below that a bar at the bottom with the four daily places (home, review, history, words) and `More` for the rest. Every place keeps its name; no page scrolls sideways at 390 px.
+
 ## Motion
 
-Exponential ease-out, 220 to 320 ms; the word flying to the counter is the one longer moment (620 ms).
+Exponential ease-out, 220 to 320 ms; the word flying to the counter is one longer moment (620 ms). The review card is the other: it turns on a spring (about 850 ms in all), grows to what it has to say, follows the finger and leaves at the speed it was flung. It has its own switch in Settings, so it does not follow the system's reduced motion. A page's parts rise 8 px as it arrives, 40 ms apart, once; the mark in the navigation slides from the old place to the new; buttons give to 97% under the finger. All of these do follow reduced motion.

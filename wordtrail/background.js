@@ -7,7 +7,7 @@ const AI_DEFAULTS = { provider: 'anthropic', keys: {}, models: {}, customBase: '
 const PREF_DEFAULTS = {
   uiLang: 'ar', native: 'ar', level: 'A2', target: 'B2', tested: false, enabled: true, translation: 'hover',
   mode: 'watch', help: 'ar', autoHints: true, hoverPause: true, autoCaptions: true, size: 'm', panel: true, theme: 'sage', appearance: 'auto', goal: 10, voice: '',
-  newPerDay: 20, reviewsPerDay: 200, retention: 90, cloze: true, listening: true, focus: '', focusAsk: true
+  newPerDay: 20, reviewsPerDay: 200, retention: 90, cloze: true, listening: true, cardMotion: true, focus: '', focusAsk: true
 };
 const LANGUAGES = { ar: 'Arabic', fr: 'French', es: 'Spanish', tr: 'Turkish', ur: 'Urdu', id: 'Indonesian', fa: 'Persian', de: 'German', 'zh-Hans': 'Chinese' };
 
@@ -72,7 +72,7 @@ async function card({ word, sentence }) {
     return hit;
   }
   const text = await run((language) =>
-    `Explain the word "${word}" exactly as used in this sentence: "${clip(sentence, 600)}".\n` +
+    (sentence ? `Explain the word "${word}" exactly as used in this sentence: "${clip(sentence, 600)}".\n` : `Explain the word "${clip(word, 100)}" in its most common meaning.\n`) +
     'Reply with only a JSON object with these string fields: ' +
     `"meaning" (short meaning here, in ${language}), "definition" (very simple English), "pos" (part of speech, in ${language}), ` +
     `"ipa", "example" (a new simple English sentence), "exampleMeaning" (that sentence in ${language}), ` +
@@ -146,6 +146,13 @@ const handlers = {
   keepTense: changing((message) => store.keepTense(message)),
 
   card,
+  // What a learner asks for over a flashcard.
+  coach: ({ word, sentence, kind, question }) => run((language) => {
+    const about = `"${clip(word, 300)}"${sentence && sentence !== word ? ` as used in: "${clip(sentence, 600)}"` : ''}`;
+    if (kind === 'example') return `Write two new natural English sentences using ${about}, with the same meaning, at the learner's level. Under each, give its meaning in ${language}.`;
+    if (kind === 'memory') return `Give one short, vivid way to remember ${about}: a picture, a word part or a link. Write it in ${language}, keeping the English word in English.`;
+    return `About ${about}, the learner asks: "${clip(question, 600)}". Answer briefly in ${language}.`;
+  }),
   pronounce: ({ word }) => pronounce(word),
   grammar: ({ sentence }) => run((language) =>
     `Explain the grammar and any idioms in this sentence, briefly, in ${language}, with the English parts quoted.\n"${clip(sentence, 600)}"`),

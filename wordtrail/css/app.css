@@ -1,13 +1,21 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100vh; display: flex; background: var(--bg); color: var(--text); font: 15px/1.6 var(--font); }
-nav { width: 210px; flex: none; padding: 20px 12px; border-inline-end: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
-nav a { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; border-radius: 999px; color: var(--muted); text-decoration: none; font-weight: 600; }
-nav a:hover { background: var(--surface-2); color: var(--text); }
-nav a.on { background: var(--accent-soft); color: var(--on-accent-soft); }
+nav { width: 210px; flex: none; box-sizing: border-box; padding: 20px 12px; border-inline-end: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+nav a, nav .more { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 999px; color: var(--muted); text-decoration: none; font-weight: 600; transition: background-color .2s, color .2s, transform .15s cubic-bezier(.32, .72, 0, 1); }
+nav a:not(.on):hover, nav .more:not(.on):hover { background: var(--surface-2); color: var(--text); }
+nav a, nav .more { position: relative; isolation: isolate; }
+nav a.on, nav .more.on { color: var(--on-accent-soft); }
+nav a.on::before, nav .more.on::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--accent-soft); }
+nav a:active, nav .more:active { transform: scale(.97); }
+nav a .icon, nav .more .icon { width: 20px; height: 20px; flex: none; }
+nav a span { flex: 1; min-width: 0; }
 nav a b { background: var(--gold); color: var(--on-gold); border-radius: 999px; padding: 0 8px; font-size: 12px; }
-nav a.logo { justify-content: flex-start; gap: 8px; font-size: 19px; color: var(--accent-strong); margin-bottom: 16px; direction: ltr; }
+nav a.logo { justify-content: flex-start; gap: 8px; font-size: 19px; color: var(--accent-strong); margin-bottom: 12px; direction: ltr; }
 nav a.logo:hover { background: none; }
+nav .rest { flex: 1; display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+nav .rest .settings { margin-top: auto; }
+nav .more { display: none; border: 0; background: transparent; font: inherit; font-weight: 600; cursor: pointer; }
 .icon { width: 22px; height: 22px; fill: currentColor; }
 main { flex: 1; min-width: 0; max-width: 980px; margin: 0 auto; padding: 28px 24px 60px; }
 main.review, main.writing, main.welcome, main.settings { max-width: 700px; }
@@ -70,8 +78,72 @@ input[type="checkbox"]:checked::before { inset-inline-start: 22px; background: v
 .count.new { color: var(--info); }
 .count.learning { color: var(--danger); }
 .count.review { color: var(--good); }
-.flashcard { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px 24px 18px; text-align: center; }
-.face { min-height: 220px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; }
+/* A flashcard is a card: it lies on the pile of those still to come, turns over, and leaves. */
+main.review { display: flex; flex-direction: column; padding-bottom: 0; overflow-x: clip; }
+.flashcard { flex: 1; display: flex; flex-direction: column; width: 100%; max-width: 540px; margin: 0 auto; text-align: center; }
+.pile { position: relative; isolation: isolate; margin-bottom: 30px; }
+.pile::before, .pile::after { content: ""; position: absolute; z-index: -1; top: 24px; bottom: -9px; inset-inline: 16px; border: 1px solid var(--border); border-radius: 28px; background: var(--surface-2); }
+.pile::after { top: 48px; bottom: -18px; inset-inline: 32px; }
+.pile[data-under="0"]::before, .pile[data-under="0"]::after, .pile[data-under="1"]::after { display: none; }
+.fcard { position: relative; overflow: clip; touch-action: pan-y; background: var(--surface); border: 1px solid var(--border); border-radius: 28px; box-shadow: 0 1px 2px oklch(20% .02 var(--wt-h, 170) / .10), 0 18px 40px -14px oklch(20% .02 var(--wt-h, 170) / .35); cursor: pointer; transform-origin: 50% 50%; }
+.fbody { box-sizing: border-box; min-height: clamp(438px, 100vh - 310px, 620px); display: flex; flex-direction: column; gap: 14px; padding: 20px 26px 22px; }
+.fcard { transition: box-shadow .2s, translate .2s cubic-bezier(.32, .72, 0, 1); }
+@media (hover: hover) {
+  .fcard:hover { translate: 0 -2px; box-shadow: 0 1px 2px oklch(20% .02 var(--wt-h, 170) / .10), 0 26px 48px -16px oklch(20% .02 var(--wt-h, 170) / .42); }
+}
+/* A press is felt. */
+.dock .btn, .dock .rate, .ai-chip, .fcard .turn, .fcard .sound { transition: transform .15s cubic-bezier(.32, .72, 0, 1), opacity .15s, background-color .15s; }
+.dock .btn:active, .dock .rate:active, .ai-chip:active:not(:disabled), .fcard .turn:active, .fcard .sound:active { transform: scale(.97); opacity: .85; }
+.fcard.is-front { background: radial-gradient(120% 75% at 50% 0%, var(--accent-soft), transparent 70%), var(--surface); }
+.fbody > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
+.fbody > header bdi { border: 1px solid var(--border); border-radius: 999px; padding: 0 10px; }
+.fbody > footer { display: flex; justify-content: center; color: var(--accent); opacity: .5; }
+.fbody > footer .icon { width: 22px; height: 22px; }
+.face { flex: 1; min-height: 220px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; }
+.extra { font-size: 14px; color: var(--muted); }
+/* Swiping a card says what letting go would do. */
+.fcard[data-swipe="1"] { border-color: var(--danger); }
+.fcard[data-swipe="3"] { border-color: var(--good); }
+.fcard[data-swipe="1"]::after, .fcard[data-swipe="3"]::after { content: attr(data-label); position: absolute; top: 56px; inset-inline: 0; margin: 0 auto; width: max-content; padding: 4px 18px; border-radius: 999px; border: 2px solid currentColor; background: var(--surface); color: var(--good); font-weight: 700; font-size: 19px; }
+.fcard[data-swipe="1"]::after { color: var(--danger); }
+.fcard .turn { font-size: 12px; min-height: 30px; }
+/* The buttons that answer a card: always at the bottom of the window, the same size front and back. */
+.dock { position: sticky; bottom: 0; z-index: 2; margin-top: auto; padding: 8px 0 14px; background: var(--bg); }
+.dock .show { display: flex; justify-content: center; align-items: center; gap: 10px; width: 100%; height: 64px; }
+.dock .ratings { margin: 0; }
+.dock .rate { position: relative; height: 64px; }
+.dock .keys, .dock .swipe-hint { height: 20px; margin: 8px 0 0; overflow: hidden; white-space: nowrap; }
+.dock .keys { display: flex; justify-content: center; gap: 14px; }
+.dock .swipe-hint { display: none; }
+.dock kbd { font: 600 11px/1.5 var(--font); min-width: 1.4em; padding: 0 5px; text-align: center; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; }
+.dock .show kbd { border-color: currentColor; opacity: .75; }
+.dock .rate kbd { position: absolute; top: 4px; inset-inline-start: 6px; color: var(--muted); }
+/* Keys are for a keyboard; a finger gets the swipe and bigger places to press. */
+@media not all and (hover: hover) and (pointer: fine) {
+  .dock kbd, .dock .keys { display: none; }
+}
+@media (pointer: coarse) {
+  .dock .swipe-hint { display: block; }
+  .flashcard .sound, .fcard .turn, .ai-chip { min-height: 44px; min-width: 44px; }
+}
+/* What the AI adds, on the back, under its own rule. */
+.ai { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: auto; }
+.ai p { margin: 0; }
+.ai-title { font-size: 12px; font-weight: 600; color: var(--muted); }
+.ai-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.ai-chip { font: inherit; font-size: 14px; cursor: pointer; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); padding: 6px 14px; }
+.ai-chip:hover, .ai-chip[aria-expanded="true"] { background: var(--accent-soft); color: var(--on-accent-soft); }
+.ai-chip.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.ai-chip:disabled { opacity: .55; cursor: default; }
+.ai-ask { display: flex; gap: 8px; width: 100%; }
+.ai-ask[hidden] { display: none; }
+.ai-ask input { flex: 1; min-width: 0; font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text); padding: 6px 14px; }
+.ai-out:empty { display: none; }
+.ai-out { width: 100%; }
+.ai-text { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border-radius: 16px; background: var(--surface-2); text-align: start; line-height: 1.7; }
+.thinking { animation: thinking 1.2s ease-in-out infinite alternate; }
+@keyframes thinking { to { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .thinking { animation: none; } }
 .face p { margin: 0; }
 .ask { color: var(--muted); }
 .word { font-size: 34px; margin: 0; color: var(--accent-strong); }
@@ -96,7 +168,7 @@ h1 .icon { width: 26px; height: 26px; color: var(--gold); vertical-align: -3px; 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .toolbar input[type="search"] { flex: 1; min-width: 180px; }
 .wordlist { list-style: none; margin: 0; padding: 0; }
-.wordlist li { border-top: 1px solid var(--border); padding: 12px 0; }
+.wordlist li { border-top: 1px solid var(--border); padding: 12px 4px; margin: 0 -4px; content-visibility: auto; contain-intrinsic-size: auto 96px; } /* rows out of view are not laid out */
 .wordlist p { margin: 2px 0; }
 .wordlist .top { flex-wrap: wrap; } /* the buttons drop to a second line on a narrow window */
 .top { display: flex; align-items: center; gap: 8px; }
@@ -112,9 +184,6 @@ h1 .icon { width: 26px; height: 26px; color: var(--gold); vertical-align: -3px; 
 .steps li { margin-bottom: 10px; }
 
 @media (max-width: 800px) {
-  body { flex-direction: column; }
-  nav { width: auto; height: auto; flex-direction: row; flex-wrap: wrap; position: static; padding: 8px; }
-  nav a.logo { margin: 0; }
   main { width: 100%; box-sizing: border-box; } /* the window's width, not its content's */
   .tiles { grid-template-columns: repeat(2, 1fr); }
   .two { grid-template-columns: 1fr; }
@@ -239,7 +308,7 @@ main.history { max-width: 900px; }
 .ib.forget.armed { color: var(--danger); padding: 0 10px; border: 1px solid var(--danger); }
 .others { margin-top: 14px; }
 
-.share-back { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .55); animation: fade .2s ease both; }
+.share-back { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .55); animation: fade .2s ease both; }
 .share { display: flex; gap: 20px; width: min(980px, 100%); height: min(820px, calc(100vh - 40px)); background: var(--surface); border-radius: 24px; padding: 20px; box-shadow: 0 30px 80px rgba(0, 0, 0, .35); animation: pop .35s cubic-bezier(.16, 1, .3, 1) both; }
 @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.96); } }
 .preview { flex: 1; min-width: 0; min-height: 0; display: flex; overflow: auto; border-radius: 16px; background: var(--surface-2); padding: 16px; overscroll-behavior: contain; scrollbar-width: thin; }
@@ -257,6 +326,23 @@ main.history { max-width: 900px; }
 .controls footer .row { flex-wrap: nowrap; gap: 8px; }
 .controls footer .btn { flex: 1 1 auto; padding: 8px 10px; white-space: nowrap; }
 .controls footer .status:empty { display: none; }
+.looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.looks button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 3px; border: 2px solid transparent; border-radius: 12px; background: none; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; transition: transform .15s cubic-bezier(.32, .72, 0, 1), border-color .15s; }
+.looks button:hover canvas { filter: brightness(1.08); }
+.looks button:active { transform: scale(.96); }
+.looks button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); font-weight: 700; }
+.looks canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; border-radius: 8px; background: var(--surface-2); }
+.controls .picture { display: flex; flex-direction: column; gap: 8px; }
+.controls .picture .row { gap: 8px; }
+.controls .picture .row .btn[hidden], .controls .picture [hidden] { display: none; }
+.controls .slide { display: flex; align-items: center; gap: 12px; margin: 0; }
+.controls .slide > span { flex: none; width: 76px; font-size: 13px; color: var(--muted); }
+.controls input[type="range"] { flex: 1; width: 100%; min-width: 0; accent-color: var(--accent); margin: 0; min-height: 28px; }
+.controls .colour { display: flex; flex-direction: column; gap: 8px; }
+/* every hue, at the strength the card draws it */
+.controls input[type="range"].hue { flex: none; appearance: none; height: 14px; min-height: 14px; margin: 6px 0; border-radius: 999px; background: linear-gradient(to right in oklch longer hue, oklch(68% .15 0), oklch(68% .15 359)); direction: ltr; cursor: pointer; }
+.controls input[type="range"].hue::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; border-radius: 50%; background: var(--surface); border: 3px solid var(--text); box-shadow: var(--shadow); }
+.own-colour[aria-pressed="true"] { background: var(--accent-soft); color: var(--on-accent-soft); border-color: var(--accent); }
 .sections { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .sections > li { background: var(--surface-2); border-radius: 16px; padding: 4px 8px; }
 .sections > li.dragged { opacity: .45; }
@@ -285,7 +371,17 @@ main.history { max-width: 900px; }
 
 /* A redraw because something changed underneath must not replay the entrances. */
 .calm main *, .calm main svg * { animation: none !important; }
-@media (max-width: 800px) { .share { flex-direction: column; height: calc(100vh - 40px); overflow: auto; } .preview { flex: none; height: 55vh; } .controls { width: auto; overflow: visible; } .thumb { width: 130px; } }
+/* A page arrives, once: its parts rise a few pixels, the first one first. The review card has its own arrival.
+   "backwards" leaves nothing behind, so fixed things inside a part stay fixed to the window. */
+body:not(.calm) main:not(.review) > * { animation: arrive .34s cubic-bezier(.16, 1, .3, 1) backwards; }
+body:not(.calm) main:not(.review) > :nth-child(2) { animation-delay: 40ms; }
+body:not(.calm) main:not(.review) > :nth-child(3) { animation-delay: 80ms; }
+body:not(.calm) main:not(.review) > :nth-child(n+4) { animation-delay: 120ms; }
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+/* Every button gives under the finger. */
+.btn { transition: transform .15s cubic-bezier(.32, .72, 0, 1), background-color .15s, border-color .15s; }
+.btn:active:not(:disabled) { transform: scale(.97); }
+@media (max-width: 800px) { .share { flex-direction: column; height: calc(100vh - 40px); overflow: auto; } .preview { flex: none; height: 55vh; } .controls { width: auto; overflow: visible; } .thumb { width: 130px; } .share { padding-bottom: 0; } .controls footer { padding-bottom: 14px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 
 /* ---- my level and the test ---- */
@@ -320,7 +416,46 @@ main.history { max-width: 900px; }
 /* Copy for Claude */
 .btn.ask { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .btn.ask .icon { width: 16px; height: 16px; }
-nav > .ask { margin-top: auto; }
+/* A tablet, or a narrow window: the same list as a slim rail, every name still written. */
+@media (min-width: 700px) and (max-width: 1099px) {
+  nav { width: 92px; padding: 12px 6px; }
+  nav a, nav .rest .ask { flex-direction: column; justify-content: center; gap: 2px; min-height: 48px; padding: 7px 2px; border-radius: 16px; font-size: 11px; line-height: 1.3; text-align: center; }
+  nav a span { flex: none; }
+  nav a b { position: absolute; top: 2px; inset-inline-end: 12px; font-size: 11px; padding: 0 6px; }
+  nav a.logo { min-height: 36px; margin-bottom: 4px; font-size: 0; }
+  nav a.logo .icon { width: 24px; height: 24px; }
+}
+/* A phone: a bar at the bottom, where the thumb is. What is not used daily opens from "More". */
+@media (max-width: 699px) {
+  body { flex-direction: column; }
+  nav { position: fixed; top: auto; bottom: 0; inset-inline: 0; z-index: 30; width: auto; height: auto; flex-direction: row; gap: 2px; padding: 4px 4px max(4px, env(safe-area-inset-bottom)); border-inline-end: 0; border-top: 1px solid var(--border); overflow: visible; }
+  nav a.logo { display: none; }
+  nav > a, nav > .more { flex: 1; min-width: 0; min-height: 52px; flex-direction: column; justify-content: center; gap: 2px; padding: 4px 2px; border-radius: 16px; font-size: 11px; line-height: 1.3; }
+  nav > a span { flex: none; white-space: nowrap; }
+  nav > a b { position: absolute; top: 2px; inset-inline-start: 56%; padding: 0 6px; font-size: 11px; }
+  nav > .more { display: flex; }
+  nav .rest { position: absolute; bottom: calc(100% + 8px); inset-inline: 8px; display: none; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 22px; box-shadow: var(--shadow); }
+  nav.open .rest { display: grid; animation: sheet .26s cubic-bezier(.16, 1, .3, 1); }
+  nav .rest a, nav .rest .ask { min-height: 48px; margin: 0; justify-content: flex-start; gap: 10px; }
+  main { width: 100%; box-sizing: border-box; padding: 18px 14px 90px; }
+  main.review { padding-bottom: 62px; }
+  .dock { bottom: 62px; }
+  .toast, .screen:has(.addbar) .toast { bottom: 150px; }
+  .addbar { bottom: 70px; }
+}
+@media (max-width: 699px) {
+  .wordlist .top { flex-wrap: nowrap; gap: 6px; }
+  .wordlist .top:has(.piece) { flex-wrap: wrap; }
+  .wordlist .top strong:not(.piece) { min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+  .today .actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .today .actions > * { margin: 0; text-align: center; }
+  .today .actions > :first-child, .today .actions > span { grid-column: 1 / -1; }
+  .videos li { gap: 10px; }
+  .videos .thumb:not(.poster) { width: 104px; }
+  .videos .about { min-width: 0; }
+  .videos .about .name { -webkit-line-clamp: 3; font-size: 14px; }
+}
+@keyframes sheet { from { opacity: 0; transform: translateY(10px) scale(.98); } }
 
 
 /* ---- films and series ---- */

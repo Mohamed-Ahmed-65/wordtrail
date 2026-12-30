@@ -286,8 +286,10 @@
   english.addEventListener('pointerdown', (event) => {
     dragFrom = dragTo = event.button ? -1 : tokenAt(event.target);
   });
-  english.addEventListener('pointerover', (event) => {
-    const at = tokenAt(event.target);
+  document.addEventListener('pointermove', (event) => {
+    if (dragFrom < 0) return;
+    const hit = root.elementFromPoint(event.clientX, event.clientY);
+    const at = hit ? tokenAt(hit) : -1;
     if (dragFrom < 0 || at < 0 || !(event.buttons & 1) || at === dragTo) return;
     dragTo = at;
     app.video()?.pause();
@@ -350,6 +352,11 @@
 
   function openCard(word, line, from) {
     if (!line || from?.classList.contains('gap')) return;
+    const id = subs.normalize(word);
+    const here = from && english.contains(from) ? tokenAt(from) : -1;
+    const index = here >= 0 ? here : line.text.split(' ').findIndex((token) => subs.wordsIn(token).includes(id));
+    // Pressing the same word again puts its card away.
+    if (!card.hidden && open?.id === id && open.line === line && open.index === index) return void closeCard();
     if (app.capturing()) { // let the recording finish under the card
       const was = app.holdAfterCapture();
       if (card.hidden) resumeAfterCard = was;
@@ -361,9 +368,6 @@
       }
     }
     setMenu(false);
-    const id = subs.normalize(word);
-    const here = from && english.contains(from) ? tokenAt(from) : -1;
-    const index = here >= 0 ? here : line.text.split(' ').findIndex((token) => subs.wordsIn(token).includes(id));
     open = { word, id, line, index, data: null, arabic: false };
     card.hidden = false;
     renderCard();
@@ -425,6 +429,46 @@
     WT.speak(word, rate ? 0.6 : 0.95);
   }
 
+  // A stretch of the line, without the punctuation that only belongs to the whole of it.
+  const partText = (words, a, b) => {
+    const text = words.slice(a, b + 1).join(' ');
+    return a > 0 || b < words.length - 1 ? text.replace(/[,;:.!?]+$/, '') : text;
+  };
+  const sentenceBox = el('div', { className: 'said' });
+
+  function renderSentence() {
+    const { line, id, part } = open;
+    const words = line.text.split(' ');
+    const redraw = () => { renderSentence(); fit(); };
+    if (!part) {
+      sentenceBox.replaceChildren(
+        el('p', { className: 'sentence', dir: 'ltr' }, sentenceWithMark(line.text, id)),
+        words.length > 1 ? button(t('partPick'), () => { const i = Math.max(0, open.index); open.part = { a: i, b: i }; redraw(); }, 'quiet part-start') : '');
+      return;
+    }
+    const { a, b } = part;
+    const text = partText(words, a, b);
+    const timed = state.source === 'track' && Boolean(line.times);
+    const sound = () => ({ start: subs.span(line, a).start, end: subs.span(line, b).end });
+    // One word chosen: the next press is the other end. A stretch chosen: the next press starts again.
+    const pick = (i) => { open.part = a === b ? { a: Math.min(a, i), b: Math.max(a, i) } : { a: i, b: i }; redraw(); };
+    const keep = button(state.saved.has(text.toLowerCase()) ? t('saved') : t('savePart'), async () => {
+      const asked = open;
+      keep.disabled = true;
+      await saveChunk(text, line, sentenceBox, { a: line.start, b: line.end }, timed ? sound() : undefined);
+      if (open === asked) { asked.part = null; redraw(); }
+    }, 'primary');
+    keep.disabled = state.saved.has(text.toLowerCase());
+    sentenceBox.replaceChildren(
+      el('p', { className: 'sentence pickable', dir: 'ltr' }, words.flatMap((word, i) => [
+        el('button', { type: 'button', className: i >= a && i <= b ? 'pk on' : 'pk', textContent: word, 'aria-pressed': String(i >= a && i <= b), onclick: () => pick(i) }), ' '])),
+      el('p', { className: 'muted part-hint', textContent: t(a === b ? 'partHint' : 'partAgain') }),
+      el('div', { className: 'part-do' },
+        keep,
+        timed ? button(t('hearPart'), () => { const { start, end } = sound(); app.playClip(start, end); }) : '',
+        button(t('cancel'), () => { open.part = null; redraw(); }, 'quiet')));
+  }
+
   function renderCard() {
     const { word, line } = open;
     card.dir = WT.dir();
@@ -440,9 +484,10 @@
         way(el('button', { type: 'button', className: 'ib slow', title: t('hearSlow'), 'aria-label': t('hearSlow'), onclick: () => hear(0.6) }, el('b', { textContent: '0.6×', dir: 'ltr' })), 'waySlow'),
         way(iconButton('book', t('fromDictionary'), () => { app.stopClip(); WT.speak(word); }, { className: 'ib dict' }), 'wayDictionary'),
         way(iconButton('loop', t('repeatLine'), () => { resumeAfterCard = false; closeCard(); app.loop(line.start, line.end); }), 'wayRepeat')),
-      el('p', { className: 'sentence', dir: 'ltr' }, sentenceWithMark(line.text, open.id)),
+      sentenceBox,
       meaningBox, actions, extraBox);
     extraBox.textContent = '';
+    renderSentence();
     renderMeaning();
     renderActions();
   }
