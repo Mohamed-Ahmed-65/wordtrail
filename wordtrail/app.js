@@ -601,14 +601,45 @@ const html = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&
 const toAnki = (words) => ['#separator:tab', '#html:true', '#notetype:Basic', '#deck:WordTrail',
   ...words.map((w) => `<b>${html(w.word)}</b><br>${w.sentence === w.word ? '' : html(w.sentence)}\t${[w.card?.meaning, w.card?.definition, w.translation].filter(Boolean).map(html).join('<br>')}`)].join('\n');
 
+// What the app's pages keep for themselves, outside the extension's storage.
+const PAGE_KEPT = ['card', 'card-day', 'card-photo'];
+const pageStore = () => Object.fromEntries(PAGE_KEPT.map((key) => [key, localStorage.getItem(key)]).filter(([, value]) => value !== null));
+function restorePage(theirs) {
+  for (const key of PAGE_KEPT) {
+    const value = theirs?.[key];
+    if (typeof value !== 'string' || localStorage.getItem(key) !== null) continue;
+    try {
+      if (key === 'card-photo' ? value.startsWith('data:image/') : typeof JSON.parse(value) === 'object') localStorage.setItem(key, value);
+    } catch (e) { console.warn('WordTrail', e); }
+  }
+}
+
+// A browser's messages have a size limit and sound clips add up, so the words go across a few hundred at a time.
+async function restoreFile(data) {
+  if (!Array.isArray(data?.words)) return send({ type: 'restore', data }); // it will say what is wrong with it
+  const part = (from) => {
+    const words = data.words.slice(from, from + 400);
+    const audio = Object.fromEntries(words.filter((w) => data.audio && Object.hasOwn(data.audio, w?.word)).map((w) => [w.word, data.audio[w.word]]));
+    return { words, audio };
+  };
+  let added = await send({ type: 'restore', data: { ...data, ...part(0) } });
+  for (let from = 400; from < data.words.length; from += 400) added += await send({ type: 'restore', data: { app: data.app, ...part(from) } });
+  restorePage(data.everything?.page);
+  return added;
+}
+
+const backupEverything = () => button(t('backupAll'), async () =>
+  download(`wordtrail-everything-${store.today()}.json`, JSON.stringify(await store.backupAll(pageStore())), 'application/json'));
+
 // The backup file, out and in. What happened is said in `status`.
 function backupButtons(after = () => {}) {
   const file = el('input', {
     type: 'file', accept: '.json,application/json', hidden: true,
     onchange: async () => {
       try {
-        const added = await send({ type: 'restore', data: JSON.parse(await file.files[0].text()) });
-        status.textContent = t('restored', { n: added });
+        const data = JSON.parse(await file.files[0].text());
+        const added = await restoreFile(data);
+        status.textContent = t(data.everything ? 'restoredAll' : 'restored', { n: added });
         await after();
       } catch (e) {
         status.textContent = e.message;
@@ -850,7 +881,8 @@ async function settings() {
       field(t('appearance'), choose(['auto', 'light', 'dark'].map((v) => [v, t(`ap_${v}`)]), prefs.appearance, async (v) => { await setPref({ appearance: v }); draw(); }))),
     ai,
     panel(t('dsTitle'), el('p', { className: 'muted', textContent: t('dsNote') }),
-      el('div', { className: 'row' }, backupButtons(async () => { await loadPrefs(); await draw(); })), status,
+      el('div', { className: 'row' }, backupButtons(async () => { await loadPrefs(); await draw(); }), backupEverything()), status,
+      el('p', { className: 'muted small', textContent: t('backupAllNote') }),
       el('p', { className: 'muted small', textContent: t('dsHow') }),
       el('p', { className: 'muted small' }, `${t('dsVersion', { v: version })} · `,
         el('a', { href: 'https://github.com/Mohamed-Ahmed-65/wordtrail/releases/latest', target: '_blank', rel: 'noopener', textContent: t('dsUpdate') })))

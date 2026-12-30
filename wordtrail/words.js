@@ -1,5 +1,6 @@
 // Saved words and their flashcards, marks, daily activity and the AI answer cache. Everything stays in this browser.
 import { TYPES, STATE, newCard, answer } from './scheduler.js';
+import { PROVIDERS } from './providers.js';
 
 const read = async (key, fallback) => (await chrome.storage.local.get(key))[key] ?? fallback;
 const DAY = 86400000;
@@ -271,7 +272,74 @@ export async function backup() {
   return { app: 'wordtrail', version: 1, saved: new Date().toISOString(), words: list, marks: await marks(), days: await days(), log: await log(), watch: await watch(), placement: await placement(), focus: await focus(), prefs: await read('prefs', null), audio };
 }
 
+// Everything in one file, the secret keys too: for moving to another computer. The backup above stays free of keys.
+// `page` is what the app's pages keep for themselves (how the day card looks, and one's own photo behind it).
+export async function backupAll(page = {}) {
+  const stored = await chrome.storage.local.get(['settings', 'screenKeys', 'cache', 'timer', 'said']);
+  const spoken = await chrome.storage.local.get((stored.said || []).map((word) => `say:${word}`));
+  return { ...await backup(), everything: { ...stored, spoken, page } };
+}
+
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
+const object = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+const secret = (value) => (typeof value === 'string' && value.length <= 500 ? value.trim() : '');
+const recording = (value) => value === '' || (typeof value === 'string' && /^data:audio\/(mpeg|wav|ogg);base64,/.test(value) && value.length < 3000000);
+// The same rule the settings page holds a server address to.
+const server = (value) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(url.hostname) ? value : '';
+  } catch { return ''; }
+};
+
+// The AI settings of a file. A browser with no key yet takes them as they are; otherwise only missing keys are added.
+// A server's address comes only with a browser that has none, so a file can never point a key you have elsewhere.
+function withSettings(mine = {}, theirs) {
+  const keys = { ...mine.keys };
+  const models = { ...mine.models };
+  const fresh = !Object.values(keys).some(Boolean) && !mine.customBase;
+  const address = !mine.customBase && !keys.custom ? server(theirs.customBase) : '';
+  for (const id of Object.keys(PROVIDERS)) {
+    if (!models[id] && secret(theirs.models?.[id])) models[id] = secret(theirs.models[id]);
+    if (!keys[id] && secret(theirs.keys?.[id]) && (id !== 'custom' || address)) keys[id] = secret(theirs.keys[id]);
+  }
+  const provider = fresh && Object.hasOwn(PROVIDERS, theirs.provider) ? theirs.provider : mine.provider || 'anthropic';
+  return { provider, keys, models, customBase: address || mine.customBase || '' };
+}
+
+// The rest of a whole-everything file, filling only what this browser does not have.
+async function restoreEverything(theirs, saved) {
+  const mine = await chrome.storage.local.get(['settings', 'screenKeys', 'cache', 'timer', 'said']);
+  const next = {};
+  if (theirs.settings) next.settings = withSettings(mine.settings, object(theirs.settings));
+
+  const screenKeys = { ...mine.screenKeys };
+  for (const [name, value] of Object.entries(object(theirs.screenKeys))) {
+    if (/^\w{1,20}$/.test(name) && !screenKeys[name] && secret(value)) screenKeys[name] = secret(value);
+  }
+  next.screenKeys = screenKeys;
+
+  // Answers already paid for, so they are not asked for again. Those from here are the newer ones.
+  next.cache = Object.fromEntries(Object.entries({ ...object(theirs.cache), ...mine.cache }).slice(-400));
+
+  const said = new Set(mine.said);
+  const brought = [];
+  for (const [key, audio] of Object.entries(object(theirs.spoken))) {
+    const word = key.slice(4);
+    if (!key.startsWith('say:') || said.has(word) || !recording(audio)) continue;
+    next[key] = audio;
+    brought.push(word);
+  }
+  next.said = [...brought, ...said];
+
+  // A timer that was running comes back stopped where it was when the file was saved.
+  const started = theirs.timer?.startedAt;
+  if (!mine.timer && finite(started)) {
+    const stopped = finite(theirs.timer.stoppedAt) ? theirs.timer.stoppedAt : Date.parse(saved) || started;
+    next.timer = { startedAt: started, stoppedAt: Math.max(started, stopped) };
+  }
+  await chrome.storage.local.set(next);
+}
 const goodCard = (card) => card && [card.due, card.stability, card.difficulty, card.state].every(finite);
 const text = (value) => (typeof value === 'string' ? value : '');
 
@@ -345,6 +413,7 @@ export const restore = (data) => inTurn(async () => {
   await chrome.storage.local.set({
     ...(level ? { placement: level } : {}), focus: met, watch: seenVideos, ...sounds, words: [...list, ...added], marks: { ...known, ...(await marks()) }, days: allDays, log: history.sort((a, b) => a.t - b.t).slice(-20000)
   });
+  if (data.everything) await restoreEverything(object(data.everything), data.saved);
   return added.length;
 });
 

@@ -512,9 +512,19 @@
 
     check();
     overhear(v, v.currentTime);
+    followLine(v);
+  }
+
+  // A line reads as late when it lands exactly with the voice, so it comes up a touch before.
+  const AHEAD = 0.1; // seconds of real time
+  let soon = 0; // set for the moment the next line is due, which the tick alone would miss by up to a tenth
+
+  function followLine(v) {
+    clearTimeout(soon);
     if (segment) return; // the sentence on screen stays put while a stretch plays
     if (state.source !== 'track') return;
 
+    const time = v.currentTime;
     const current = state.lines[state.index];
     const last = before;
     before = time;
@@ -529,9 +539,15 @@
     // While auto-paused the finished sentence stays on screen.
     if (pausedFor >= 0 && pausedFor === state.index && v.paused) return; // -1 is no sentence, not a held one
 
-    let index = subs.lineAt(state.lines, time);
+    // Not ahead where a sentence is held at its end or a phrase repeats: the next line must not slip in first.
+    const early = holds || state.range ? 0 : AHEAD * v.playbackRate;
+    let index = subs.lineAt(state.lines, time + early);
     if (index >= 0 && time > state.lines[index].end + 2) index = -1;
     if (index !== state.index) { state.index = index; emit('line'); giveContext(state.lines[index]); }
+    const next = state.lines[subs.lineAt(state.lines, time + early) + 1];
+    // (lineAt itself counts a line as begun 0.05 early.)
+    const wait = next && playing() ? ((next.start - 0.05 - early - time) / v.playbackRate) * 1000 : Infinity;
+    if (wait < 100) soon = setTimeout(() => { if (video() === v && state.prefs.enabled) followLine(v); }, Math.max(4, wait + 2));
   }
 
   document.addEventListener('seeking', () => { pausedFor = -1; before = Infinity; stopPassing(false); }, true);

@@ -253,8 +253,8 @@
     if (!line || dock.hidden) return;
     const tokens = english.querySelectorAll('.tok');
     let current = -1;
-    // Real times run a little ahead of the voice; estimated ones get the benefit of the doubt.
-    if (line.times) line.times.forEach((at, i) => { if (time >= at + (line.ends?.[i] !== undefined ? 0.05 : -0.05)) current = i; });
+    // A word lights a touch before its time, or it reads as late. Estimated times get a little more.
+    if (line.times) line.times.forEach((at, i) => { if (time >= at - (line.ends?.[i] !== undefined ? 0.05 : 0.1)) current = i; });
     tokens.forEach((token, i) => {
       token.classList.toggle('later', Boolean(line.times) && i > current);
       token.classList.toggle('now', i === current && app.playing());

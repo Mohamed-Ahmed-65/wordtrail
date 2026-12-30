@@ -270,6 +270,26 @@ try {
   ok('Arabic line is blurred until hover', await until('tr', () => page.run(`${O}.querySelector('.tr').classList.contains('peek') && ${O}.querySelector('.tr').textContent.includes('مخبز')`)));
   await sleep(400);
   ok('words light up with the voice', await page.run(`!!${O}.querySelector('.tok.now') && !!${O}.querySelector('.tok.later')`));
+  // the next line starts at 5.0 s and its third word at 6.0 s: neither may wait for the next tenth of a second
+  const onTime = await page.run(`(async () => {
+    const v = document.querySelector('video');
+    const en = ${O}.querySelector('.en');
+    v.pause(); v.currentTime = 4.2;
+    await new Promise((r) => setTimeout(r, 400));
+    const at = {};
+    const seen = new MutationObserver(() => {
+      if (!at.line && en.textContent.includes('fragrant')) at.line = v.currentTime;
+      if (!at.word && [...en.querySelectorAll('.tok.now')].some((x) => x.textContent.includes('bread'))) at.word = v.currentTime;
+    });
+    seen.observe(en, { subtree: true, childList: true, attributes: true });
+    await v.play();
+    await new Promise((r) => setTimeout(r, 2300));
+    seen.disconnect();
+    return at;
+  })()`);
+  console.log('on screen at', JSON.stringify(onTime));
+  ok('a line and its words come up no later than they are spoken', onTime.line > 4.5 && onTime.line <= 5 && onTime.word > 5.6 && onTime.word <= 6);
+  await video('v.currentTime = 1.2;'); // back on the first line for what follows
   ok('the button sits in the control bar', await page.run(`document.querySelector('.ytp-right-controls').firstElementChild?.id === 'wordtrail-button'`));
   await until('hints', () => page.run(`${O}.querySelector('.w.hard[data-gloss="مخبز"]') !== null`));
   ok('hard words get a short Arabic hint, at most two a sentence', await page.run(`${O}.querySelectorAll('.w.hard').length <= 2`));
@@ -543,6 +563,25 @@ try {
   await sleep(900);
   ok('a quiz in progress stays when something changes elsewhere', await app.run(`!!document.querySelector('.question .option')`));
   ok('and so does the message after a restore', await app.run(`/\\d/.test(document.querySelector('#main [role="status"]').textContent)`));
+  // one button writes everything, the keys too, and the same Restore brings it back
+  await app.run(`location.hash = '#settings'`);
+  await until('everything button', () => app.run(`[...document.querySelectorAll('#main button')].some((b) => /with keys|ومعاها المفاتيح/.test(b.textContent))`));
+  const file = await app.run(`(async () => {
+    localStorage.setItem('card', '{"look":"night"}');
+    const click = HTMLAnchorElement.prototype.click;
+    const got = new Promise((done) => { HTMLAnchorElement.prototype.click = function () { fetch(this.href).then((r) => r.text()).then((text) => done({ name: this.download, text })); }; });
+    [...document.querySelectorAll('#main button')].find((b) => /with keys|ومعاها المفاتيح/.test(b.textContent)).click();
+    const out = await got; HTMLAnchorElement.prototype.click = click; return out;
+  })()`);
+  const dump = JSON.parse(file.text);
+  ok('one button saves everything, settings and keys included', /^wordtrail-everything-/.test(file.name) && dump.words.length > 0 && dump.prefs && dump.everything.settings.customBase === `${origin}/v1` && dump.everything.settings.models.custom === 'test-model' && dump.everything.page.card === '{"look":"night"}');
+  dump.everything.settings.keys.openai = 'sk-from-file';
+  await app.run(`(() => { localStorage.removeItem('card'); const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(JSON.stringify(dump))}], 'all.json')); const input = document.querySelector('#main input[type=file][accept*=json]'); input.files = d.files; input.dispatchEvent(new Event('change')); })()`);
+  await until('key back', () => app.run(`chrome.storage.local.get('settings').then((d) => d.settings.keys.openai === 'sk-from-file')`));
+  await until('card look back', () => app.run(`localStorage.getItem('card') === '{"look":"night"}'`));
+  ok('restoring that file brings the keys and the card look back', true);
+  await app.run(`chrome.storage.local.get('settings').then((d) => { delete d.settings.keys.openai; return chrome.storage.local.set(d); })`);
+  await app.run(`localStorage.removeItem('card')`);
   await app.run(`location.hash = '#welcome'`);
   await until('welcome', () => app.run(`document.querySelectorAll('.steps li').length === 4`));
   await app.scheme('light');

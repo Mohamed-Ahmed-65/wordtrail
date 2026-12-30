@@ -3,7 +3,7 @@ const load = (f) => import(new URL(`../wordtrail/${f}`, import.meta.url));
 const store = {}; let listener; const sent = []; let aiReply = 'hello';
 globalThis.chrome = {
   storage: { local: {
-    get: async (k) => ({ [k]: structuredClone(store[k]) }),
+    get: async (k) => (Array.isArray(k) ? Object.fromEntries(k.filter((key) => key in store).map((key) => [key, structuredClone(store[key])])) : { [k]: structuredClone(store[k]) }),
     set: async (o) => { Object.assign(store, structuredClone(o)); }, setAccessLevel: () => {} } },
   runtime: { id: 'me', getURL: (p) => p, onMessage: { addListener: (f) => { listener = f; } }, onInstalled: { addListener: () => {} } },
   tabs: { query: async () => [{ id: 1 }], sendMessage: async (id, m) => sent.push(m), create: async () => {} }
@@ -348,6 +348,32 @@ assert.deepEqual([store.placement, store.prefs?.goal, store.prefs?.uiLang], [{ l
 Object.assign(store, { placement: { level: 'C1' }, prefs: { goal: 5 } });
 await send({ type: 'restore', data: { ...everything, prefs: { goal: 30, theme: 'rose', evil: 1, retention: 'x' } } });
 assert.deepEqual([store.placement.level, store.prefs], ['C1', { goal: 5, theme: 'rose' }], 'what was chosen here stays');
+
+// ---- everything in one file, the keys among them, and all of it back on an empty browser ----
+wipe();
+Object.assign(store, {
+  words: [{ word: 'oven', created: 1, audio: 2 }], 'audio:oven': { audio: 'data:audio/webm;base64,AAAA', from: 1, to: 2 },
+  prefs: { goal: 30, lift: 0.5, slide: 0.1 }, settings: { provider: 'gemini', keys: { gemini: 'g-key', openai: 'o-key' }, models: { gemini: 'm1' }, customBase: '' },
+  screenKeys: { tmdb: 't-key' }, cache: { a: { meaning: 'x' } },
+  said: ['oven'], 'say:oven': 'data:audio/ogg;base64,BBBB', timer: { startedAt: 1000 }
+});
+const whole = JSON.parse(JSON.stringify(await words.backupAll({ card: '{"look":"night"}' })));
+assert.ok(['g-key', 'o-key', 't-key'].every((key) => JSON.stringify(whole).includes(key)), 'every key is in the file');
+assert.deepEqual(whole.everything.page, { card: '{"look":"night"}' });
+assert.ok(!JSON.stringify(await words.backup()).includes('g-key'), 'the ordinary backup still has none');
+const before = structuredClone(store);
+wipe();
+await send({ type: 'restore', data: whole });
+for (const name of ['settings', 'screenKeys', 'cache', 'said', 'say:oven', 'audio:oven']) assert.deepEqual(store[name], before[name], name);
+assert.deepEqual([store.prefs.goal, store.prefs.lift, store.words.length], [30, 0.5, 1]);
+assert.equal(store.timer.stoppedAt, Date.parse(whole.saved), 'a running timer comes back stopped at the time of the backup');
+// what is already here is never replaced, and a file cannot send a key you have to another server
+wipe();
+store.settings = { provider: 'openai', keys: { openai: 'mine', custom: 'private' }, models: {}, customBase: '' };
+store.screenKeys = { tmdb: 'mine-too' };
+await words.restore({ ...whole, everything: { ...whole.everything, settings: { provider: 'custom', keys: { openai: 'theirs', gemini: 'g-key', custom: 'c' }, models: {}, customBase: 'https://elsewhere.example/v1' } } });
+assert.deepEqual([store.settings.provider, store.settings.keys, store.settings.customBase, store.screenKeys.tmdb],
+  ['openai', { openai: 'mine', custom: 'private', gemini: 'g-key' }, '', 'mine-too']);
 
 // ---- restoring onto a day that already has something, and from an edited file ----
 wipe();
