@@ -49,11 +49,19 @@ Shadows only on what floats over the video: card, menu, sheet.
 
 Material 3 shapes: pill buttons, segmented buttons in place of short dropdowns, underline tabs, switches, tonal selection for the current page and option. Pointing at a word shows a plain white chip with dark letters. Sticky actions at the foot of the card. Line icons drawn in `ui.js`.
 
+## Home
+
+Today comes first, in one panel: the goal ring, the cards due, reviewed and saved, then the actions (review, add time, today's card). Only one action is solid. The totals follow under "All time".
+
+## Adding time
+
+One small dialog: what, how long, when, one solid button. A timer is the quiet second choice; stopping it fills the form to be checked. What was added by hand shows its kind's icon instead of a thumbnail and has no link.
+
 ## History, habit and the day card
 
-The history page reads top to bottom: the habit (today's ring, strength, stage, 90-day curve), the year, the week, then one day with its videos and their thumbnails. Gold marks a goal that was reached. Entrances play when the page is opened, never on a live redraw. 
+The history page reads top to bottom: the habit (today's ring, strength, stage, 90-day curve), the week, one day with its videos and their thumbnails, then the year; choosing a square in the year scrolls up to that day. Gold marks a goal that was reached. Entrances play when the page is opened, never on a live redraw. 
 
-The day card is a report of one day drawn on a canvas in the chosen theme, previewed exactly as it will be shared. Width 1080; four sizes of text; sections parted by a hairline, never boxes inside boxes (only one's own note sits on a tint). Posters stand in a shelf, videos in rows, words in two columns. `Full` is as long as the day and drops nothing; post, story and square keep their size, give every section a line first and say how much more there is.
+The day card is a report of one day drawn on a canvas in the chosen theme, previewed exactly as it will be shared. Width 1080; four sizes of text; each section on a rounded panel of its own. The day's summary is the one panel in the theme's deep colour, with light writing and gold for the goal; its three figures and the review figures sit on tiles. Posters stand in a shelf, videos in rows, words in two columns; what was added by hand shows its kind's icon. `Full` is as long as the day and drops nothing; post, story and square keep their size, give every section a line first and say how much more there is.
 
 ## Films and series
 

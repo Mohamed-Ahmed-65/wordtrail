@@ -194,10 +194,13 @@ try {
     m.error ? w.reject(new Error(m.error.message)) : w.resolve(m.result);
   };
   const base = await until('extension loaded', async () => {
-    for (const t of (await cdp('Target.getTargets')).targetInfos.filter((t) => t.type === 'service_worker')) {
-      const { sessionId } = await cdp('Target.attachToTarget', { targetId: t.targetId, flatten: true });
-      const r = await cdp('Runtime.evaluate', { expression: 'chrome.runtime.getManifest().name', returnByValue: true }, sessionId);
-      if (r.result.value === 'WordTrail') return t.url.replace('background.js', '');
+    // Chromium's own extensions have workers too, and one of those may never answer: ask ours only, and not for ever.
+    for (const t of (await cdp('Target.getTargets')).targetInfos.filter((t) => t.type === 'service_worker' && t.url.endsWith('/background.js'))) {
+      try {
+        const { sessionId } = await cdp('Target.attachToTarget', { targetId: t.targetId, flatten: true });
+        const r = await Promise.race([cdp('Runtime.evaluate', { expression: 'chrome.runtime.getManifest().name', returnByValue: true }, sessionId), new Promise((done) => setTimeout(done, 3000).unref())]);
+        if (r?.result.value === 'WordTrail') return t.url.replace('background.js', '');
+      } catch { /* a worker that went away */ }
     }
   });
 
@@ -230,6 +233,12 @@ try {
   await until('column', () => page.run(`document.querySelectorAll('#secondary-inner > #wordtrail-panel').length === 1 && ${P}.querySelectorAll('.lines li').length === 5`));
   ok('the transcript sits beside the video, not on it', await page.run(`(() => { const p = document.querySelector('#wordtrail-panel').getBoundingClientRect(); const v = document.querySelector('#movie_player').getBoundingClientRect(); return p.left >= v.right && Math.abs(p.height - v.height) < 2; })()`));
   ok('and the video keeps playing', await video('return !v.paused'));
+  // theater mode: a wide player with black bars beside the picture
+  const stageSize = () => page.run(`Number(${O}.querySelector('.stage').style.getPropertyValue('--s'))`);
+  await page.run(`document.querySelector('#movie_player').style.width = '1600px'`);
+  await sleep(700);
+  ok('the subtitles follow the size of the picture, not of the black bars', await stageSize() < 1);
+  await page.run(`document.querySelector('#movie_player').style.width = '854px'`);
   ok('Arabic line is blurred until hover', await until('tr', () => page.run(`${O}.querySelector('.tr').classList.contains('peek') && ${O}.querySelector('.tr').textContent.includes('مخبز')`)));
   await sleep(400);
   ok('words light up with the voice', await page.run(`!!${O}.querySelector('.tok.now') && !!${O}.querySelector('.tok.later')`));
@@ -296,7 +305,7 @@ try {
   ok('the card keeps the sound, with the word marked inside it', clip.type.startsWith('data:audio/webm') && clip.size > 2000 && clip.to > clip.from && clip.from > 0.5);
   const bakery = await heardAt(app, 'bakery');
   console.log('bakery: the clip plays video time', bakery);
-  ok('the part a card plays is the word itself, not something before or after it', Math.abs(bakery - 3.25) < 0.1);
+  ok('the part a card plays is the word itself, not something before or after it', Math.abs(bakery - 3.28) < 0.1);
   await until('resumed', () => video('return !v.paused'));
   ok('Escape closes the card and the video carries on after recording', await page.run(`${O}.querySelector('.taping').hidden`));
   await pref('عربي');
@@ -420,6 +429,11 @@ try {
   await until('ratings', () => app.run(`document.querySelectorAll('.rate').length === 4`));
   console.log('intervals offered:', await app.run(`[...document.querySelectorAll('.rate small')].map((s) => s.textContent).join(' | ')`));
   await app.shot('review.png');
+  await app.run(`document.querySelector('.flashcard .face .sound').focus()`);
+  await app.key('Space', ' ');
+  await sleep(600);
+  ok('Space on a focused button presses it, and grades nothing', await app.run(`document.querySelectorAll('.rate').length === 4 && document.querySelector('.count.new').textContent.includes('2')`));
+  await app.run(`document.activeElement.blur()`);
   await app.key('Digit4', '4');
   await until('next card', () => app.run(`document.querySelectorAll('.rate').length === 0 && document.querySelector('.count.new').textContent.includes('1')`));
   ok('rating with the keyboard moves on', true);
@@ -454,8 +468,8 @@ try {
 
   // live dashboard
   const home = await open(base + 'app.html#home');
-  await until('tiles', () => home.run(`document.querySelectorAll('.tile').length === 8`));
-  const total = () => home.run(`Number(document.querySelectorAll('.tile strong')[4].textContent)`);
+  await until('tiles', () => home.run(`document.querySelectorAll('.tile').length === 4`));
+  const total = () => home.run(`Number(document.querySelectorAll('.tile strong')[0].textContent)`);
   ok('dashboard counts the saved words', await total() === 2);
   await app.run(`chrome.runtime.sendMessage({ type: 'saveWord', word: 'sunrise', sentence: 'Customers queue outside before sunrise.' })`);
   await until('live update', async () => (await total()) === 3);
@@ -484,12 +498,20 @@ try {
   await until('recorded again', () => app.run(`chrome.storage.local.get('words').then((d) => d.words.find((w) => w.word === 'bakery').audio === 2)`));
   const redone = await heardAt(app, 'bakery');
   console.log('bakery recorded again: the clip plays video time', redone);
-  ok('an old recording is replaced the next time its sentence plays', Math.abs(redone - 3.25) < 0.1);
+  ok('an old recording is replaced the next time its sentence plays', Math.abs(redone - 3.28) < 0.1);
   await video('v.pause();');
   await app.front();
   await app.run(`location.hash = '#words'`);
   await until('word page', () => app.run(`document.querySelectorAll('.wordlist li').length === 3`));
   ok('saved words listed', true);
+  // what you are doing on this page survives a change underneath it
+  await app.run(`[...document.querySelectorAll('.panel')].at(-1).querySelector('button').click()`);
+  await until('quiz on the page', () => app.run(`!!document.querySelector('.question .option')`));
+  await app.run(`(() => { const d = new DataTransfer(); d.items.add(new File([JSON.stringify({ app: 'wordtrail', words: [] })], 'b.json')); const input = document.querySelector('input[type=file]'); input.files = d.files; input.dispatchEvent(new Event('change')); })()`);
+  await app.run(`chrome.runtime.sendMessage({ type: 'mark', words: ['zzqq'], status: 'known' })`);
+  await sleep(900);
+  ok('a quiz in progress stays when something changes elsewhere', await app.run(`!!document.querySelector('.question .option')`));
+  ok('and so does the message after a restore', await app.run(`/\\d/.test(document.querySelector('#main [role="status"]').textContent)`));
   await app.run(`location.hash = '#welcome'`);
   await until('welcome', () => app.run(`document.querySelectorAll('.steps li').length === 4`));
   await app.scheme('light');
@@ -498,10 +520,10 @@ try {
   await until('words again', () => app.run(`document.querySelectorAll('.wordlist li').length === 3`));
   await app.shot('mywords.png');
   await app.run(`location.hash = '#settings'`);
-  await until('settings again', () => app.run(`document.querySelectorAll('.panel').length === 4`));
+  await until('settings again', () => app.run(`document.querySelectorAll('.panel').length === 5`));
   await app.shot('settings.png');
   await app.run(`location.hash = '#home'`);
-  await until('home again', () => app.run(`document.querySelectorAll('.tile').length === 8`));
+  await until('home again', () => app.run(`document.querySelectorAll('.tile').length === 4`));
   await app.run(`window.scrollTo(0, document.body.scrollHeight)`);
   await app.shot('home-bottom.png');
   const popup = await open(base + 'popup.html');
@@ -525,11 +547,15 @@ try {
 
   await video('v.muted = false; v.currentTime = 5.2; await v.play();');
   await until('line 2', () => page.run(`${O}.querySelector('.en').textContent.includes('fragrant')`));
+  await page.run(`${P}.querySelector('nav button').click()`);
+  await until('transcript tab', () => page.run(`!!${P}.querySelector('.lines li')`));
+  await page.run(`${P}.querySelector('.lines li').setAttribute('data-kept', '1')`);
   await page.key('KeyR', 'r');
   await until('loop bar', () => page.run(`!${O}.querySelector('.loop').hidden && !!document.querySelector('.wt-loop')`));
   ok('R repeats the sentence, marked on the progress bar', await page.run(`${O}.querySelector('.times').textContent === '0:05.0 – 0:08.5'`));
   await until('two laps', () => page.run(`${O}.querySelector('.laps').textContent === '2×'`));
   ok('it keeps coming back to the start and counts the laps', await video('return v.currentTime >= 4.9 && v.currentTime < 8.6 && !v.paused'));
+  ok('repeating does not rebuild the transcript each time', await page.run(`!!${P}.querySelector('.lines li[data-kept]')`));
   await page.run(`[...${O}.querySelectorAll('.loop .seg button')][0].click()`);
   ok('it can be slowed down', await video('return v.playbackRate === 0.5'));
   await page.run(`[...${O}.querySelectorAll('.loop .seg button')][2].click()`);
@@ -675,7 +701,7 @@ try {
   await sleep(500);
   await app.shot('t-settings-light.png');
   await app.run(`location.hash = '#home'`);
-  await until('home tiles', () => app.run(`document.querySelectorAll('.tile').length === 8`));
+  await until('home tiles', () => app.run(`document.querySelectorAll('.tile').length === 4`));
   await sleep(300);
   await app.shot('t-home.png');
   const pop = await open(base + 'popup.html');
@@ -788,7 +814,7 @@ try {
   writeFileSync(join(shots, 'c-english.png'), Buffer.from((await again.run(`document.querySelector('.share canvas').toDataURL('image/png')`)).split(',')[1], 'base64'));
   await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'ar', appearance: 'auto' } })`);
   await app.run(`location.hash = '#home'`);
-  await until('home again', () => app.run(`document.documentElement.lang === 'ar' && !!document.querySelector('.hero a[href="#history/today/card"]') && document.querySelectorAll('.year button').length > 360`));
+  await until('home again', () => app.run(`document.documentElement.lang === 'ar' && !!document.querySelector('.today a[href="#history/today/card"]') && document.querySelectorAll('.year button').length > 360`));
   await sleep(1500);
   await app.run(`window.scrollTo(0, document.body.scrollHeight)`); await sleep(500); await app.shot('h-home.png');
   await app.run(`document.querySelector('.year [data-day="${EARLIER}"]').click()`);
@@ -853,6 +879,9 @@ try {
   // ---- tense focus ----
   await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'en', appearance: 'auto', mode: 'watch', focus: '', theme: 'sage' } })`);
   await page.front();
+  // from a long silence, where no sentence is showing, moving while paused must still bring one up
+  await video('v.playbackRate = 1; v.currentTime = 30; await v.play();');
+  await sleep(700);
   await video('v.pause(); v.playbackRate = 1; v.currentTime = 1.2;');
   await until('first line again', () => page.run(`${O}.querySelector('.en').textContent.includes('small bakery') && !${O}.querySelector('.en').textContent.includes('___')`));
   const quiz = `${O}.querySelector('.quiz')`;
@@ -1106,7 +1135,120 @@ try {
   await sleep(500);
   await app.shot('k-narrow.png');
   await app.size(1320, 900);
+  // ---- time spent away from YouTube, added by hand ----
+  await app.front();
+  await app.run(`location.hash = '#home'`);
+  await until('today block', () => app.run(`!!document.querySelector('.today .add-time')`));
+  const minutesToday = () => app.run(`chrome.storage.local.get('days').then((d) => Math.round((d.days['${TODAY}']?.watched || 0) / 60))`);
+  const hadToday = await minutesToday();
+  const openAdd = async (selector) => { await app.run(`document.querySelector('${selector}').click()`); await until('add dialog', () => app.run(`!!document.querySelector('.add form, .add .running')`)); };
+  await openAdd('.today .add-time');
+  ok('Add stays off until a length is chosen', await app.run(`document.querySelector('.add button[type=submit]').disabled`));
+  await app.run(`document.querySelector('.add [data-kind="reading"]').click(); document.querySelector('.add [data-minutes="45"]').click(); document.querySelector('.add .what').value = 'The Hobbit';`);
+  await app.shot('add-time.png');
+  await app.run(`document.querySelector('.add button[type=submit]').click()`);
+  await until('added', async () => (await minutesToday()) === hadToday + 45);
+  ok('minutes added by hand join today', await app.run(`!document.querySelector('.add')`));
+  await until('message', () => app.run(`!!document.querySelector('.toast.added .btn')`));
+  await app.shot('home-added.png');
+  await app.run(`location.hash = '#history/today'`);
+  await until('in the history', () => app.run(`[...document.querySelectorAll('.videos .name')].some((n) => n.textContent === 'The Hobbit')`));
+  ok('the history shows it with its kind and no link', await app.run(`!!document.querySelector('.videos .thumb.kind') && ![...document.querySelectorAll('.videos a.name')].some((a) => a.textContent === 'The Hobbit')`));
+  ok('the day comes before the year', await app.run(`(() => { const top = (q) => document.querySelector(q).getBoundingClientRect().top; return top('.day') < top('.year'); })()`));
+  ok('the goal can be an hour or two', await app.run(`!!document.querySelector('.goal [data-goal="60"]') && !!document.querySelector('.goal [data-goal="120"]')`));
+  await app.shot('history-added.png');
+  await app.run(`document.querySelector('.day .make').click()`);
+  await until('card drawn', () => app.run(`!!document.querySelector('.share canvas')?.dataset.ready`));
+  ok('and the day card has it', await app.run(`document.querySelector('.sections [data-section="watched"]').textContent.includes('The Hobbit')`));
+  await app.shot('k-added.png');
   await app.key('Escape', 'Escape');
+  await until('card closed', () => app.run(`!document.querySelector('.share-back')`));
+  // taken back from the message
+  await openAdd('.day .add-time');
+  await app.run(`document.querySelector('.add [data-minutes="15"]').click(); document.querySelector('.add button[type=submit]').click()`);
+  await until('fifteen more', async () => (await minutesToday()) === hadToday + 60);
+  await until('undo offered', () => app.run(`!!document.querySelector('.toast.added .btn')`));
+  await app.run(`document.querySelector('.toast.added .btn').click()`);
+  await until('taken back', async () => (await minutesToday()) === hadToday + 45);
+  ok('Undo takes them out again', true);
+  // from an earlier day, that day is already chosen
+  await app.run(`location.hash = '#history/${EARLIER}'`);
+  await until('earlier day', () => app.run(`document.querySelector('.week .chip.on')?.dataset.day === '${EARLIER}'`));
+  await openAdd('.day .add-time');
+  ok('adding from an earlier day starts on that day', await app.run(`document.querySelector('.add [data-date="other"]').getAttribute('aria-pressed') === 'true' && document.querySelector('.add input[type=date]').value === '${EARLIER}'`));
+  await app.key('Escape', 'Escape');
+  ok('Escape closes it', await app.run(`!document.querySelector('.add')`));
+
+  // ---- a timer already added elsewhere is not added again ----
+  await app.run(`chrome.storage.local.set({ timer: { startedAt: Date.now() - 5 * 60000 } })`);
+  await sleep(500);
+  await openAdd('.day .add-time');
+  await app.run(`chrome.storage.local.set({ timer: null })`);
+  await app.run(`document.querySelector('.add .running .btn.primary').click()`);
+  await until('dialog catches up', () => app.run(`!!document.querySelector('.add form') && document.querySelector('.add input[type=number]').value === ''`));
+  ok('a stale timer is not counted twice', (await minutesToday()) === hadToday + 45);
+  await app.key('Escape', 'Escape');
+
+  // ---- the timer ----
+  await app.run(`location.hash = '#home'`);
+  await until('home for the timer', () => app.run(`!!document.querySelector('.today .add-time')`));
+  await openAdd('.today .add-time');
+  await app.run(`document.querySelector('.add .row.end .btn.quiet').click()`);
+  await until('running', () => app.run(`!!document.querySelector('.add .running .clock')`));
+  await app.key('Escape', 'Escape');
+  ok('a timer keeps going with the dialog closed, and Home says so', await until('timer on home', () => app.run(`/\\d/.test(document.querySelector('.today .add-time').textContent)`)));
+  await app.run(`chrome.storage.local.set({ timer: { startedAt: Date.now() - 25 * 60000 } })`);
+  await sleep(700);
+  await openAdd('.today .add-time');
+  await app.shot('timer.png');
+  await app.run(`document.querySelector('.add .running .btn.primary').click()`);
+  await until('stopped', () => app.run(`document.querySelector('.add input[type=number]')?.value === '25'`));
+  ok('stopping fills in the time, to be checked first', true);
+  await app.run(`document.querySelector('.add button[type=submit]').click()`);
+  await until('timer added', async () => (await minutesToday()) === hadToday + 70);
+  ok('and adds it, leaving no timer behind', await app.run(`chrome.storage.local.get('timer').then((d) => !d.timer)`));
+
+  // the same, seen from the popup
+  await popup.front();
+  await popup.run(`location.reload()`);
+  await until('popup button', () => popup.run(`!!document.querySelector('button.add-time')`));
+  await popup.shot('popup.png');
+  ok('the popup offers it too', true);
+
+  await app.front();
+  await app.run(`location.hash = '#settings'`);
+  await until('version', () => app.run(`document.querySelector('#main').textContent.includes('${JSON.parse(readFileSync(join(ext, 'manifest.json'))).version}')`));
+  ok('Settings says which version this is', true);
+  await app.run(`window.scrollTo(0, document.body.scrollHeight)`);
+  await sleep(300);
+  await app.shot('settings-data.png');
+  // how the new parts look in English and in the dark
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'en', appearance: 'dark' } })`);
+  await app.run(`location.hash = '#home'`);
+  await until('english home', () => app.run(`document.documentElement.lang === 'en' && !!document.querySelector('.today')`));
+  await sleep(1200);
+  await app.shot('home-en-dark.png');
+  await openAdd('.today .add-time');
+  ok('English: the dialog has no Arabic', await app.run(`!/[\\u0600-\\u06FF]/.test(document.querySelector('.add').textContent)`));
+  await app.shot('add-time-en-dark.png');
+  await app.size(380, 760);
+  await sleep(400);
+  await app.shot('add-time-narrow.png');
+  await app.key('Escape', 'Escape');
+  for (const hash of ['#home', '#history', '#words', '#settings']) {
+    await app.run(`location.hash = '${hash}'`);
+    await sleep(700);
+    const [wide, room] = await app.run(`[document.documentElement.scrollWidth, document.documentElement.clientWidth]`);
+    if (wide > room) console.log('too wide at', hash, wide, room, await app.run(`[...document.querySelectorAll('body *')].filter((n) => n.getBoundingClientRect().right > ${room} + 1 || n.getBoundingClientRect().left < -1).slice(0, 6).map((n) => n.tagName + '.' + n.className + ' ' + Math.round(n.getBoundingClientRect().width)).join(' | ')`));
+    ok(`${hash.slice(1)} fits a narrow window`, wide <= room);
+    await app.shot(`narrow-${hash.slice(1)}.png`);
+  }
+  await app.run(`location.hash = '#home'`);
+  await app.size(1320, 900);
+  await app.key('Escape', 'Escape');
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { help: 'ar', appearance: 'auto' } })`);
+  await sleep(600);
+
   // time on an English video counts even when its captions never arrive; a video with no English does not
   const secondsOn = (id) => app.run(`chrome.storage.local.get('watch').then((d) => d.watch?.['${TODAY}']?.['${id}']?.seconds || 0)`);
   for (const id of ['nocaptions', 'arabic']) {
@@ -1121,6 +1263,34 @@ try {
   console.log('counted without captions:', counted);
   ok('an English video counts its time even when the captions never arrive', counted >= 10);
   ok('a video with no English captions is not counted', await secondsOn('arabic') === 0);
+  // two words saved one right after the other both get the sound
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { mode: 'watch', focus: '' } })`);
+  await page.front();
+  await video('v.playbackRate = 1; v.currentTime = 13.2; await v.play();');
+  await until('the fourth sentence', () => page.run(`Boolean(${word('patience')})`));
+  const saveNow = async (w) => {
+    await page.run(`${word(w)}.click()`);
+    await until('card for ' + w, () => page.run(`!${O}.querySelector('.card').hidden && !${O}.querySelector('.card .actions .btn.primary').disabled`));
+    await page.run(`${O}.querySelector('.card .actions .btn.primary').click()`);
+    await until(w + ' saved', () => page.run(`${O}.querySelector('.card .actions .btn.primary').disabled`));
+  };
+  await saveNow('secret');
+  await until('recording', () => page.run(`!${O}.querySelector('.taping').hidden`));
+  await saveNow('patience');
+  await until('both have sound', () => app.run(`chrome.storage.local.get(['audio:secret', 'audio:patience']).then((d) => Boolean(d['audio:secret'] && d['audio:patience']))`));
+  ok('a second word saved while the first is being recorded does not cut it off', true);
+  await page.key('Escape', 'Escape');
+  await app.front();
+  await app.run(`location.hash = '#home'`);
+  await sleep(600);
+  const quiet = errors.length;
+  await app.run(`(() => { window.realDay = Date.prototype.toLocaleDateString; Date.prototype.toLocaleDateString = () => { throw new Error('broken on purpose'); }; location.hash = '#words'; })()`);
+  await until('the failure is said', () => app.run(`!!document.querySelector('#main .error')`));
+  await app.run(`Date.prototype.toLocaleDateString = window.realDay; document.querySelector('#main .btn').click()`);
+  await until('the page after another try', () => app.run(`document.querySelectorAll('.wordlist li').length > 0`));
+  ok('a page that fails says so and offers another try', true);
+  await sleep(300);
+  errors.splice(quiet);
   console.log('script errors and warnings:', errors.length ? errors : 'none');
 } catch (e) {
   console.log('FAILED:', e.message);

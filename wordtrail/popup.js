@@ -7,6 +7,7 @@
 
   async function draw() {
     const state = await send({ type: 'state' });
+    const { timer } = await chrome.storage.local.get('timer');
     const p = state.prefs;
     globalThis.WT.setLang(p.uiLang);
     globalThis.WT.paint(p.theme);
@@ -30,6 +31,7 @@
         tile(Math.round((state.today.watched || 0) / 60), t('minutes')),
         tile(state.today.saved || 0, t('savedToday'))),
       state.due ? el('button', { type: 'button', className: 'primary', textContent: t('startReview'), onclick: () => open('review') }) : '',
+      el('button', { type: 'button', className: 'add-time', textContent: !timer ? t('addTime') : t(timer.stoppedAt ? 'atWaiting' : 'atTimer', { n: Math.max(1, Math.round(((timer.stoppedAt || Date.now()) - timer.startedAt) / 60000)) }), onclick: () => open('home/add') }),
       el('button', { type: 'button', textContent: t('openApp'), onclick: () => open('home') }),
       el('button', { type: 'button', textContent: t('todayCard'), onclick: () => open('history/today/card') }),
       toggle('enabled', t('enabled')),

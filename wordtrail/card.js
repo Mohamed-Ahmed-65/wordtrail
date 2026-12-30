@@ -42,7 +42,7 @@ function recall(day, data) {
 
 // The single things of a section, for leaving some of them out.
 function itemsOf(id, info) {
-  if (id === 'watched') return info.watched.map((w) => [w.id, [w.title || t('videoUntitled'), w.runs].filter(Boolean).join(' · ')]);
+  if (id === 'watched') return info.watched.map((w) => [w.id, [w.title || t(w.how ? `at_${w.how}` : 'videoUntitled'), w.runs].filter(Boolean).join(' · ')]);
   if (id === 'words') return info.words.map((w) => [w.id, w.word]);
   if (id === 'sentences') return info.sentences.map((s) => [s.id, s.sentence]);
   return [];

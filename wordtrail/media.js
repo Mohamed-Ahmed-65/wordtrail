@@ -1,5 +1,6 @@
 // Films and series: finding them, their posters and how long they run. Used by the extension page only.
 // TMDB covers everything with a free key; TVmaze covers series with no key; OMDb is a spare for films.
+import { today } from './words.js';
 
 const TMDB = 'https://api.themoviedb.org/3';
 const TMDB_IMAGES = 'https://image.tmdb.org/t/p/';
@@ -106,7 +107,8 @@ async function mazeEpisodes(id, fetcher) {
 }
 
 const out = (date, now) => !date || date <= now; // not an episode that has yet to be shown
-const todayIso = () => new Date().toISOString().slice(0, 10);
+// The date where the learner is: by UTC an episode would appear hours late east of London.
+const todayIso = () => today();
 
 // What the list of results does not say: how long a film is, or which seasons a series has.
 export async function details(item, keys, fetcher = fetch) {

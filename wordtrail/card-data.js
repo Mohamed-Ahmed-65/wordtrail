@@ -47,6 +47,8 @@ function watchedOf(videos) {
       }
       show.seconds += video.seconds;
       show.episodes.push(media);
+    } else if (video.manual) {
+      list.push({ id: `w:${video.id}`, kind: 'study', how: video.manual.kind, title: video.title, channel: '', seconds: video.seconds, picture: null });
     } else {
       list.push({ id: `w:${video.id}`, kind: media ? 'film' : 'video', title: video.title, channel: video.channel || '', seconds: video.seconds, picture: { id: video.id, ...(media ? { poster: media.poster } : {}) } });
     }
@@ -61,7 +63,7 @@ export function cardData(day, data) {
   const { days, log = [], focus, prefs } = data;
   const watched = watchedOf(day.videos);
   const sum = (kind) => watched.filter((w) => w.kind === kind).reduce((total, w) => total + w.seconds, 0);
-  const split = { video: minutesOf(sum('video') + (day.unlisted || 0)), film: minutesOf(sum('film')), series: minutesOf(sum('series')) };
+  const split = { video: minutesOf(sum('video') + (day.unlisted || 0)), film: minutesOf(sum('film')), series: minutesOf(sum('series')), study: minutesOf(sum('study')) };
 
   const answers = log.filter((entry) => onDay(entry.t, day.key));
   const tenses = new Map();

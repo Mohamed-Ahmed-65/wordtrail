@@ -244,8 +244,6 @@ globalThis.fetch = realFetch;
   assert.deepEqual([shelf.length, shelf[0].seconds, shelf[0].seen.size, shelf[0].furthest], [1, 2880, 2, { season: 2, number: 1 }]);
 }
 
-console.log('All logic checks passed');
-
 // ---- tenses ----
 await load('data/verbs.js');
 await load('src/tenses.js');
@@ -276,3 +274,150 @@ assert.equal(tenses.choices(tenses.find('My mom makes food.')[0]), null); // no 
 assert.deepEqual(tenses.locate('Have you ever seen it?', 'have seen'), [0, 3]);
 assert.equal(tenses.fromPhrase('It has been a long year.', 'has been', PP, 'be').verb, 'has been');
 assert.equal(tenses.fromPhrase('It has been a long year.', 'was', PT), null);
+
+// ---- a word that is also a name every object has ----
+assert.doesNotThrow(() => tenses.find('The constructor runs first.'));
+assert.equal(subs.study([{ text: 'A constructor.' }], {}).words.find((w) => w.word === 'constructor').mark, 'new');
+
+// ---- a translation timed for another cut of the video (an intro added later) goes back into place ----
+{
+  const starts = [12.6, 15.3, 16.9, 19.4, 21.5, 23.9, 26.0, 28.4, 31.0, 33.3];
+  const english = () => starts.map((start, i) => ({ start, end: (starts[i + 1] ?? start + 2.3), translation: '' }));
+  const cues = (move) => ({ events: starts.map((start, i) => ev(Math.round((start - move) * 1000), 1500, `t${i}`)) });
+  const texts = starts.map((_, i) => `t${i}`);
+  const credit = cues(8.5);
+  credit.events.unshift(ev(0, 4000, 'translated by someone'));
+  assert.deepEqual(subs.addTranslation(english(), credit).map((l) => l.translation), texts, 'the translator\'s name is not part of the first sentence');
+  assert.deepEqual(subs.addTranslation(english(), cues(8.5)).map((l) => l.translation), texts, 'eight seconds early');
+  assert.deepEqual(subs.addTranslation(english(), cues(-4)).map((l) => l.translation), texts, 'four seconds late');
+  assert.deepEqual(subs.addTranslation(english(), cues(0)).map((l) => l.translation), texts, 'already in step');
+  // cut differently, with no one shift that explains it: left where it is
+  const loose = { events: starts.map((start, i) => ev(Math.round((start + 0.2 + (i % 4) * 0.3) * 1000), 900, `t${i}`)) };
+  assert.deepEqual(subs.addTranslation(english(), loose).map((l) => l.translation), texts);
+}
+
+// ---- written captions are shown when their words are said, not when their author put them up ----
+{
+  const heard = (list) => ({ events: list.map(([word, at]) => ({ tStartMs: at * 1000, segs: [{ utf8: ` ${word}`, tOffsetMs: 1 }] })) });
+  const captions = (...list) => subs.sentences({ events: list.map(([at, long, text]) => ev(at * 1000, long * 1000, text)) });
+  const speech = [['we', 10], ['went', 10.3], ['home.', 10.6], ['and', 11.2], ['then', 14], ['we', 14.3], ['ate', 14.6], ['some', 14.9], ['bread.', 15.2], ['nobody', 18], ['was', 18.4], ['there.', 18.7]];
+  // the second caption comes up 1.5s before anyone says it, the third 1.2s after
+  const lines = captions([10, 2.4, 'We went home and.'], [12.5, 3, 'Then we ate some bread.'], [19.2, 2, 'Nobody was there.']);
+  subs.align(lines, heard(speech));
+  assert.ok(lines[1].start >= 13.4 && lines[1].start <= 14, `shown with the speech, not before: ${lines[1].start}`);
+  assert.ok(Math.abs(lines[2].start - 18) < 0.01, `never after the speech: ${lines[2].start}`);
+  assert.ok(lines[0].end <= lines[1].start + 0.01 && lines[1].end > 15.2 && lines[1].end < 16.5, `ends after its last word: ${lines[1].end}`);
+  assert.deepEqual(lines[1].times.map((x) => Math.round(x * 10) / 10), [14, 14.3, 14.6, 14.9, 15.2]);
+  // the translation is timed like the captions, so it is still matched by them
+  subs.addTranslation(lines, { events: [ev(10000, 2400, 'واحد'), ev(12500, 3000, 'اتنين'), ev(19200, 2000, 'تلاتة')] });
+  assert.deepEqual(lines.map((l) => l.translation), ['واحد', 'اتنين', 'تلاتة']);
+
+  // "and" at the end of one sentence is not the "And" that opens the next
+  const two = captions([0, 2, 'Bread and butter.'], [2.5, 2, 'And jam too.']);
+  subs.align(two, heard([['bread', 0.2], ['and', 0.6], ['butter', 1], ['um', 3.4], ['jam', 3.8], ['too', 4.1]]));
+  assert.ok(two[1].times[0] > 2, `took the other sentence's word: ${two[1].times[0]}`);
+
+  // a written track made for another cut of the video: seven seconds out everywhere
+  const story = ['the fox ran away', 'a dog saw him go', 'they met near the river', 'nobody knew what happened next', 'the night was very cold', 'morning came at last', 'birds began to sing'];
+  const late = captions(...story.map((text, i) => [20 + i * 4, 3, `${text}.`]));
+  subs.align(late, heard(story.flatMap((text, i) => text.split(' ').map((word, k) => [word, 13 + i * 4 + k * 0.4]))));
+  assert.deepEqual(late.map((l) => Math.round(l.start * 10) / 10), [13, 17, 21, 25, 29, 33, 37]);
+
+  // words that are not what is said (another language, a summary) move nothing
+  const other = captions([5, 2, 'Completely different sentence here.']);
+  subs.align(other, heard([['the', 9], ['video', 9.5], ['says', 10]]));
+  assert.deepEqual([other[0].start, other[0].end], [5, 7]);
+
+  // a one-word automatic caption carries no offset, but it is a real time all the same
+  const [one] = subs.sentences({ events: [ev(1000, 3000, ['so', 0], [' well', 300]), ev(5000, 1000, 'yes.'), ev(7000, 2000, ['then', 0], [' go', 200]), ev(9500, 900, ['on', 0], [' now', 100])] }).slice(1);
+  assert.equal(one.ends[0] !== undefined, true);
+  // a real word is played from just before it to just after it
+  const said = subs.span(lines[1], 2);
+  assert.ok(said.start >= 14.5 && said.start <= 14.6 && said.end >= 14.98 && said.end <= 15.05, JSON.stringify(said));
+}
+
+// ---- a backup brings back the level and the settings, never the keys ----
+const wipe = () => { for (const k of Object.keys(store)) delete store[k]; };
+wipe();
+Object.assign(store, { placement: { level: 'B1' }, prefs: { goal: 30, uiLang: 'en' }, settings: { provider: 'anthropic', keys: { anthropic: 'sk-secret' } } });
+const everything = JSON.parse(JSON.stringify(await words.backup()));
+assert.ok(!JSON.stringify(everything).includes('sk-secret'), 'a key never leaves in a backup');
+wipe();
+await send({ type: 'restore', data: everything });
+assert.deepEqual([store.placement, store.prefs?.goal, store.prefs?.uiLang], [{ level: 'B1' }, 30, 'en']);
+Object.assign(store, { placement: { level: 'C1' }, prefs: { goal: 5 } });
+await send({ type: 'restore', data: { ...everything, prefs: { goal: 30, theme: 'rose', evil: 1, retention: 'x' } } });
+assert.deepEqual([store.placement.level, store.prefs], ['C1', { goal: 5, theme: 'rose' }], 'what was chosen here stays');
+
+// ---- restoring onto a day that already has something, and from an edited file ----
+wipe();
+store.days = { '2026-12-01': { watched: 60, saved: 5 } };
+store.watch = { '2026-12-01': { aaa: { seconds: 60, title: 'a' } } };
+const older = { app: 'wordtrail', words: [{ word: 'Bread' }, { word: 'bread' }], days: { '2026-12-01': { watched: 1200, saved: 2, reviewed: 3 } }, watch: { '2026-12-01': { bbb: { seconds: 600, title: 'b' } } } };
+assert.equal(await words.restore(older), 1, 'the same word twice in a file is one word');
+assert.deepEqual(store.days['2026-12-01'], { watched: 1200, saved: 5, reviewed: 3 });
+await words.restore(older);
+assert.deepEqual(store.days['2026-12-01'], { watched: 1200, saved: 5, reviewed: 3 }, 'twice changes nothing');
+store.days = { '2026-12-02': { watched: 900 } }; store.watch = { '2026-12-02': { aaa: { seconds: 900 } } };
+await words.restore({ app: 'wordtrail', words: [], days: { '2026-12-02': { watched: 600 } }, watch: { '2026-12-02': { bbb: { seconds: 600 } } } });
+assert.equal(store.days['2026-12-02'].watched, 1500, 'a video the day did not have adds its time');
+
+// ---- a meaning already asked for reaches a word saved afterwards ----
+wipe();
+store.settings = { provider: 'custom', keys: {}, models: { custom: 'm' }, customBase: 'http://localhost:1/v1' };
+aiReply = '{"meaning":"a place to bake"}';
+await send({ type: 'card', word: 'oven', sentence: 'A hot oven.' });
+await send({ type: 'saveWord', word: 'oven', sentence: 'A hot oven.' });
+await send({ type: 'card', word: 'oven', sentence: 'A hot oven.' });
+assert.equal(store.words[0].card?.meaning, 'a place to bake');
+
+// ---- time added by hand counts like watching, and comes back from a backup ----
+wipe();
+{
+  const day = words.today();
+  const key = await words.addTime({ date: day, minutes: 45, kind: 'reading', title: 'a book' });
+  assert.equal(store.days[day].watched, 2700);
+  assert.deepEqual([store.watch[day][key].manual, store.watch[day][key].title], [{ kind: 'reading' }, 'a book']);
+  assert.equal(words.streak(store.days), 1);
+  const copy = JSON.parse(JSON.stringify(await words.backup()));
+  await words.forgetVideo(day, key);
+  assert.equal(store.days[day].watched, 0);
+  wipe();
+  await words.restore(copy);
+  assert.deepEqual([store.days[day].watched, store.watch[day][key].manual], [2700, { kind: 'reading' }]);
+  await assert.rejects(words.addTime({ date: '2999-01-01', minutes: 10, kind: 'reading' }), /past/);
+  await assert.rejects(words.addTime({ date: day, minutes: 0, kind: 'reading' }), /how long/);
+  await assert.rejects(words.addTime({ date: day, minutes: 10, kind: 'sleeping' }), /how long/);
+  // the day card keeps it apart from videos
+  const { cardData } = await import('../wordtrail/card-data.js');
+  const entry = { id: key, ...store.watch[day][key] };
+  const card = cardData({ key: day, date: new Date(), videos: [entry], saved: [], seconds: 2700, reviewed: 0, unlisted: 0 }, { days: store.days, prefs: { goal: 10 } });
+  assert.deepEqual([card.split.study, card.split.video, card.watched[0].kind, card.watched[0].how], [45, 0, 'study', 'reading']);
+}
+
+// ---- an episode shown today is out from the first minute of the day, wherever the learner is ----
+{
+  const media = await import('../wordtrail/media.js');
+  const Real = Date;
+  globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [2026, 11, 30, 0, 30])); } };
+  try {
+    const found = await media.details({ source: 'tvmaze', id: '77', overview: '' }, {}, async () => ({ ok: true, status: 200, json: async () => [{ season: 1, number: 1, airdate: '2026-01-01' }, { season: 2, number: 1, airdate: '2026-12-30' }] }));
+    assert.deepEqual(found.seasons, [1, 2]);
+  } finally { globalThis.Date = Real; }
+}
+
+// ---- a newer word silences an older one, even one that fails to start because of it ----
+{
+  let decoded = 0, giveUp;
+  globalThis.Audio = class { pause() { giveUp?.(new Error('AbortError')); } play() { return new Promise((_, no) => { giveUp = no; }); } };
+  globalThis.speechSynthesis = { cancel() {}, getVoices: () => [] };
+  globalThis.AudioContext = class { async resume() {} async decodeAudioData() { return {}; } createBufferSource() { return { playbackRate: {}, connect() {}, start: () => decoded++, stop() {} }; } };
+  globalThis.chrome.runtime.sendMessage = async () => ({ ok: true, data: { audio: 'data:audio/ogg;base64,T2dnUw==' } });
+  await load('src/ui.js');
+  const wait = () => new Promise((r) => setTimeout(r, 20));
+  WT.speak('bread'); await wait();
+  WT.speak('bakery'); await wait();
+  assert.equal(decoded, 0, 'the old word was played over the new one');
+}
+
+console.log('All logic checks passed');

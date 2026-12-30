@@ -146,7 +146,9 @@
     if (!captured || !automatic || captured.english.kind === 'asr') return;
     try {
       const json = await fetchTrack(captured.url, automatic);
-      if (state.videoId === id && state.lines === lines) subs.align(lines, json);
+      if (state.videoId !== id || state.lines !== lines) return;
+      subs.align(lines, json);
+      emit('lines');
     } catch (e) {
       console.warn('WordTrail word times', e); // the estimates still work
     }
@@ -258,8 +260,24 @@
     }
   }
 
-  // Plays a stretch once more and records it, then puts the video back as it was.
+  let taping = null; // the last recording asked for: { video, start, end, clip: a promise }
+
+  // The video's sound for a stretch. A second word or phrase of the same sentence takes it from the
+  // recording being made or just made: without this it would cut the first one off.
   function capture(start, end) {
+    const same = taping && taping.video === state.videoId && start >= taping.start - 0.25 && end <= taping.end + 0.25;
+    // One that was paused on the way is not waited for: it is started again.
+    if (same && (taping.made || (segment?.tape && !video().paused))) return taping.clip;
+    const mine = taping = { video: state.videoId, start, end, made: false };
+    mine.clip = record(start, end).then((clip) => {
+      mine.made = Boolean(clip);
+      return clip;
+    });
+    return mine.clip;
+  }
+
+  // Plays a stretch once more and records it, then puts the video back as it was.
+  function record(start, end) {
     stopClip();
     const v = video();
     const tape = v && recorder(v);
@@ -509,7 +527,7 @@
       return;
     }
     // While auto-paused the finished sentence stays on screen.
-    if (pausedFor === state.index && v.paused) return;
+    if (pausedFor >= 0 && pausedFor === state.index && v.paused) return; // -1 is no sentence, not a held one
 
     let index = subs.lineAt(state.lines, time);
     if (index >= 0 && time > state.lines[index].end + 2) index = -1;

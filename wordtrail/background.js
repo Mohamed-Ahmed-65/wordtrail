@@ -67,7 +67,10 @@ async function card({ word, sentence }) {
   const p = await prefs();
   const key = `card|${p.native}|${p.level}|${String(word).toLowerCase()}|${sentence}`;
   const hit = await store.cached(key);
-  if (hit) return hit;
+  if (hit) {
+    await store.fillCard(word, hit);
+    return hit;
+  }
   const text = await run((language) =>
     `Explain the word "${word}" exactly as used in this sentence: "${clip(sentence, 600)}".\n` +
     'Reply with only a JSON object with these string fields: ' +
@@ -83,6 +86,10 @@ async function card({ word, sentence }) {
   await store.setCard(word, clean);
   return clean;
 }
+
+// Settings from a backup file: only ones that exist, of the right kind.
+const validPrefs = (patch) => Object.fromEntries(Object.entries(patch || {})
+  .filter(([key, value]) => Object.hasOwn(PREF_DEFAULTS, key) && typeof value === typeof PREF_DEFAULTS[key]));
 
 async function broadcast() {
   const tabs = await chrome.tabs?.query({ url: 'https://www.youtube.com/*' }).catch(() => []);
@@ -104,9 +111,7 @@ const handlers = {
   },
   setPrefs: changing(async ({ patch }) => {
     const next = await prefs();
-    for (const [key, value] of Object.entries(patch || {})) {
-      if (Object.hasOwn(PREF_DEFAULTS, key) && typeof value === typeof PREF_DEFAULTS[key]) next[key] = value;
-    }
+    Object.assign(next, validPrefs(patch));
     const language = patch?.help ?? patch?.uiLang;
     if (language) next.help = next.uiLang = language === 'en' ? 'en' : 'ar';
     await chrome.storage.local.set({ prefs: next });
@@ -119,11 +124,19 @@ const handlers = {
   giveContext: changing((message) => store.giveContext(message)),
   deleteWord: changing(({ word }) => store.deleteWord(word)),
   grade: changing(async ({ word, cardType, rating }) => store.grade({ word, type: cardType, rating, retention: (await prefs()).retention / 100 })),
-  restore: changing(({ data }) => store.restore(data)),
+  restore: changing(async ({ data }) => {
+    const added = await store.restore(data);
+    // What was chosen in this browser stays; the file fills in whatever is still as it came.
+    const next = { ...(await get('prefs')) };
+    for (const [key, value] of Object.entries(validPrefs(data.prefs))) if (next[key] === undefined || next[key] === PREF_DEFAULTS[key]) next[key] = value;
+    if (Object.keys(next).length) await chrome.storage.local.set({ prefs: next });
+    return added;
+  }),
   saveAudio: changing(({ word, audio, from, to }) => store.saveAudio(word, { audio, from, to })),
   watched: ({ seconds, video, title, channel, at }) => store.watched({ seconds: Math.max(0, Math.min(300, Math.round(seconds) || 0)), video, title, channel, at }),
   forgetVideo: changing(({ date, video }) => store.forgetVideo(date, video)),
   addScreen: changing((message) => store.addScreen(message)),
+  addTime: changing((message) => store.addTime(message)),
   focusData: () => store.focus(),
   // A sentence whose tense was not understood goes to review by itself.
   focusAnswer: changing(async (message) => {

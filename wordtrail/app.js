@@ -2,9 +2,10 @@
 import { PROVIDERS } from './providers.js';
 import * as store from './words.js';
 import { TYPES, RATINGS, STATE, queue, preview, summary, interval } from './scheduler.js';
-import { historyPage, heatmap } from './history.js';
+import { historyPage, heatmap, ring } from './history.js';
 import { levelPage } from './level.js';
 import { screenPage } from './screen.js';
+import { openAddTime, timerMinutes } from './addtime.js';
 
 const WT = globalThis.WT;
 const { el, send, t, subs, speak } = WT;
@@ -38,8 +39,8 @@ async function loadPrefs() {
 }
 
 const data = async () => {
-  const [words, log, marks, days, watch, placement, focus] = await Promise.all([store.words(), store.log(), store.marks(), store.days(), store.watch(), store.placement(), store.focus()]);
-  return { words, log, marks, days, watch, placement, focus, prefs };
+  const [words, log, marks, days, watch, placement, focus, timer] = await Promise.all([store.words(), store.log(), store.marks(), store.days(), store.watch(), store.placement(), store.focus(), store.timer()]);
+  return { words, log, marks, days, watch, placement, focus, timer, prefs };
 };
 
 function drawNav(due) {
@@ -56,10 +57,11 @@ function drawNav(due) {
 
 function bars(values, labels, tone = '') {
   const top = Math.max(1, ...values);
+  const every = values.length > 20 ? 5 : 1; // a month of dates side by side runs together
   return el('div', { className: `bars ${tone}`, dir: 'ltr' }, values.map((value, i) => {
     const bar = el('i');
     bar.style.height = `${Math.round((100 * value) / top)}%`;
-    return el('div', { title: `${labels[i]}: ${value}` }, el('span', { textContent: value || '' }), bar, el('small', { textContent: labels[i] }));
+    return el('div', { title: `${labels[i]}: ${value}` }, el('span', { textContent: value || '' }), bar, el('small', { textContent: (values.length - 1 - i) % every ? '\u00a0' : labels[i] }));
   }));
 }
 
@@ -71,13 +73,15 @@ const noon = (offset = 0) => {
 };
 
 async function home() {
-  const { words, log, marks, days } = await data();
+  const { words, log, marks, days, timer } = await data();
   const stats = summary(words, log, prefs);
   const due = queue(words, log, prefs).total;
   const todayStats = days[store.today()] || {};
   const known = Object.values(marks).filter((m) => m === 'known').length;
   const hours = Object.values(days).reduce((sum, d) => sum + (d.watched || 0), 0) / 3600;
-  const tile = (value, label, kind = '') => el('div', { className: `tile ${kind}` }, el('strong', { textContent: value }), el('span', { textContent: label }));
+  const tile = (value, label) => el('div', { className: 'tile' }, el('strong', { textContent: value }), el('span', { textContent: label }));
+  const stat = (value, label, kind = '') => el('div', { className: `stat ${kind}` }, el('strong', { textContent: value }), el('span', { textContent: label }));
+  const minutes = (todayStats.watched || 0) / 60;
   const dayLabel = (offset) => String(noon(offset).getDate());
   const stateNames = { new: 'qNew', learning: 'qLearning', young: 'young', mature: 'mature' };
   const totalCards = Object.values(stats.states).reduce((a, b) => a + b, 0);
@@ -85,16 +89,23 @@ async function home() {
   return [
     el('header', { className: 'hero' },
       el('div', {}, el('h1', {}, WT.icon('flame'), `${store.streak(days)} ${t('streak')}`),
-        el('span', { className: 'live' }, el('i'), t('live'))),
-      el('div', { className: 'row' },
-        el('a', { className: 'btn big', href: '#history/today/card', textContent: t('todayCard') }),
-        due ? el('a', { className: 'btn primary big', href: '#review', textContent: `${t('startReview')} (${due})` }) : el('p', { textContent: t('nothingDue') }))),
+        el('span', { className: 'live' }, el('i'), t('live')))),
     prefs.tested ? null : el('section', { className: 'panel invite' }, el('p', { textContent: t('inviteTest') }), el('a', { className: 'btn primary', href: '#level/test', textContent: t('takeTest') })),
+    el('section', { className: 'panel today' },
+      el('h2', { textContent: t('scToday') }),
+      el('div', { className: 'now' }, ring(minutes, prefs.goal),
+        el('div', { className: 'figures' },
+          stat(due, t('dueNow'), due ? 'gold' : ''),
+          stat(todayStats.reviewed || 0, t('statReviews')),
+          stat(todayStats.saved || 0, t('statWords')))),
+      el('p', { className: 'muted', textContent: minutes >= prefs.goal ? t('goalMet') : t('goalLeft', { n: Math.max(1, Math.ceil(prefs.goal - minutes)) }) }),
+      el('div', { className: 'row actions' },
+        due ? el('a', { className: 'btn primary big', href: '#review', textContent: `${t('startReview')} (${due})` }) : null,
+        button(timer ? t(timer.stoppedAt ? 'atWaiting' : 'atTimer', { n: timerMinutes(timer) }) : t('addTime'), () => openAddTime(), `big add-time ${due ? '' : 'primary'}`),
+        el('a', { className: 'btn big', href: '#history/today/card', textContent: t('todayCard') }),
+        due ? null : el('span', { className: 'muted', textContent: t('nothingDue') }))),
+    el('h2', { className: 'section', textContent: t('allTime') }),
     el('div', { className: 'tiles' },
-      tile(due, t('dueNow'), 'gold'),
-      tile(todayStats.reviewed || 0, `${t('review')} · ${t('today')}`),
-      tile(Math.round((todayStats.watched || 0) / 60), t('minutes')),
-      tile(todayStats.saved || 0, t('savedToday')),
       tile(words.length, t('total')),
       tile(known, t('knownTotal')),
       tile(stats.retention === null ? '—' : `${stats.retention}%`, t('retentionStat')),
@@ -311,6 +322,7 @@ async function review() {
 
 document.addEventListener('keydown', (event) => {
   if (page !== 'review' || !current || event.ctrlKey || event.metaKey || event.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+  if ((event.code === 'Space' || event.code === 'Enter') && event.target.closest?.('button, a')) return; // it presses that
   const rating = Number(event.key);
   if (!current.flipped && (event.code === 'Space' || event.code === 'Enter')) { event.preventDefault(); flip(); }
   else if (current.flipped && RATINGS.includes(rating)) { event.preventDefault(); rate(rating); }
@@ -334,13 +346,62 @@ const html = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&
 const toAnki = (words) => ['#separator:tab', '#html:true', '#notetype:Basic', '#deck:WordTrail',
   ...words.map((w) => `<b>${html(w.word)}</b><br>${w.sentence === w.word ? '' : html(w.sentence)}\t${[w.card?.meaning, w.card?.definition, w.translation].filter(Boolean).map(html).join('<br>')}`)].join('\n');
 
+// The backup file, out and in. What happened is said in `status`.
+function backupButtons(after = () => {}) {
+  const file = el('input', {
+    type: 'file', accept: '.json,application/json', hidden: true,
+    onchange: async () => {
+      try {
+        const added = await send({ type: 'restore', data: JSON.parse(await file.files[0].text()) });
+        status.textContent = t('restored', { n: added });
+        await after();
+      } catch (e) {
+        status.textContent = e.message;
+      }
+      file.value = '';
+    }
+  });
+  return [
+    button(t('backup'), async () => download(`wordtrail-backup-${store.today()}.json`, JSON.stringify(await store.backup()), 'application/json')),
+    button(t('restore'), () => file.click()), file
+  ];
+}
+
 let filterText = '';
 let filterState = 'all';
+
+// Kept across redraws: a quiz half answered, or what a restore just said, must not vanish with a change elsewhere.
+const status = el('p', { role: 'status', className: 'muted' });
+const quizBox = el('div');
+const quizButton = button(t('quiz'), takeQuiz);
+
+async function takeQuiz() {
+  quizButton.disabled = true;
+  quizBox.replaceChildren(el('p', { className: 'muted', textContent: t('thinking') }));
+  try {
+    const questions = await send({ type: 'quiz' });
+    quizBox.replaceChildren(...questions.map((q) => {
+      const result = el('p', { dir: 'auto' });
+      const options = q.options.map((text, i) => el('button', {
+        type: 'button', className: 'option', dir: 'auto', textContent: text,
+        onclick: () => {
+          options.forEach((o, n) => { o.disabled = true; o.classList.toggle('right', n === q.answer); });
+          options[i].classList.toggle('wrong', i !== q.answer);
+          result.textContent = i === q.answer ? t('correct') : t('wrong', { a: q.options[q.answer] });
+        }
+      }));
+      return el('div', { className: 'question' }, el('h3', { dir: 'auto', textContent: q.question }), options, result);
+    }));
+  } catch (e) {
+    quizBox.replaceChildren(el('p', { className: 'error', textContent: e.message }));
+  }
+  quizButton.disabled = false;
+}
 
 async function words() {
   const { words: list } = await data();
   const table = el('ul', { className: 'wordlist' });
-  const status = el('p', { role: 'status', className: 'muted' });
+  quizButton.textContent = t('quiz'); // the language may have changed
   const stateOf = (w) => {
     const card = w.cards.meaning;
     if (card.state === STATE.new) return ['new', 'qNew'];
@@ -372,49 +433,14 @@ async function words() {
   const select = el('select', { onchange: (e) => { filterState = e.target.value; fill(); } },
     [['all', 'allStates'], ['new', 'qNew'], ['learning', 'qLearning'], ['young', 'young'], ['mature', 'mature']].map(([v, l]) => new Option(t(l), v)));
   select.value = filterState;
-  const file = el('input', {
-    type: 'file', accept: '.json,application/json', hidden: true,
-    onchange: async () => {
-      try {
-        const added = await send({ type: 'restore', data: JSON.parse(await file.files[0].text()) });
-        status.textContent = t('restored', { n: added });
-      } catch (e) {
-        status.textContent = e.message;
-      }
-    }
-  });
   fill();
 
-  const quizBox = el('div');
-  const quizButton = button(t('quiz'), async () => {
-    quizButton.disabled = true;
-    quizBox.replaceChildren(el('p', { className: 'muted', textContent: t('thinking') }));
-    try {
-      const questions = await send({ type: 'quiz' });
-      quizBox.replaceChildren(...questions.map((q) => {
-        const result = el('p', { dir: 'auto' });
-        const options = q.options.map((text, i) => el('button', {
-          type: 'button', className: 'option', dir: 'auto', textContent: text,
-          onclick: () => {
-            options.forEach((o, n) => { o.disabled = true; o.classList.toggle('right', n === q.answer); });
-            options[i].classList.toggle('wrong', i !== q.answer);
-            result.textContent = i === q.answer ? t('correct') : t('wrong', { a: q.options[q.answer] });
-          }
-        }));
-        return el('div', { className: 'question' }, el('h3', { dir: 'auto', textContent: q.question }), options, result);
-      }));
-    } catch (e) {
-      quizBox.replaceChildren(el('p', { className: 'error', textContent: e.message }));
-    }
-    quizButton.disabled = false;
-  });
-
   return [
-    el('div', { className: 'toolbar' }, search, select,
+    el('div', { className: 'toolbar' }, search, select),
+    el('div', { className: 'toolbar quiet-row' },
       button(t('exportCsv'), () => download('wordtrail.csv', toCsv(list), 'text/csv')),
       button(t('exportAnki'), () => download('wordtrail-anki.txt', toAnki(list), 'text/plain')),
-      button(t('backup'), async () => download(`wordtrail-backup-${store.today()}.json`, JSON.stringify(await store.backup()), 'application/json')),
-      button(t('restore'), () => file.click()), file),
+      backupButtons()),
     status,
     panel(`${t('myWords')} (${list.length})`, list.some((w) => !w.audio && w.url) ? el('p', { className: 'muted small', textContent: t('soundHint') }) : null, list.length ? table : el('p', { className: 'muted', textContent: t('noWords') })),
     list.length ? panel(null, quizButton, quizBox) : null
@@ -535,11 +561,9 @@ async function settings() {
   const toggle = (name, label) => el('label', { className: 'check' },
     el('input', { type: 'checkbox', checked: prefs[name], onchange: (e) => setPref({ [name]: e.target.checked }) }), el('span', { textContent: label }));
 
+  const ai = await aiPanel();
+  const { version } = chrome.runtime.getManifest();
   return [
-    await aiPanel(),
-    panel(t('theme'),
-      WT.swatches(prefs.theme, async (name) => { await setPref({ theme: name }); draw(); }),
-      field(t('appearance'), choose(['auto', 'light', 'dark'].map((v) => [v, t(`ap_${v}`)]), prefs.appearance, async (v) => { await setPref({ appearance: v }); draw(); }))),
     panel(t('studyPrefs'),
       field(t('helpLabel'), choose([['ar', 'عربي'], ['en', 'English']], prefs.help, async (v) => { await setPref({ help: v }); draw(); })),
       field(t('native'), choose([['ar', 'العربية'], ['fr', 'Français'], ['es', 'Español'], ['tr', 'Türkçe'], ['ur', 'اردو'], ['id', 'Indonesia'], ['fa', 'فارسی'], ['de', 'Deutsch'], ['zh-Hans', '中文']], prefs.native, (v) => setPref({ native: v }))),
@@ -553,7 +577,16 @@ async function settings() {
       field(t('newPerDay'), number('newPerDay', 0, 500)),
       field(t('reviewsPerDay'), number('reviewsPerDay', 0, 2000)),
       field(t('retentionPref'), number('retention', 70, 97)),
-      toggle('cloze', t('clozeCards')), toggle('listening', t('listeningCards')))
+      toggle('cloze', t('clozeCards')), toggle('listening', t('listeningCards'))),
+    panel(t('theme'),
+      WT.swatches(prefs.theme, async (name) => { await setPref({ theme: name }); draw(); }),
+      field(t('appearance'), choose(['auto', 'light', 'dark'].map((v) => [v, t(`ap_${v}`)]), prefs.appearance, async (v) => { await setPref({ appearance: v }); draw(); }))),
+    ai,
+    panel(t('dsTitle'), el('p', { className: 'muted', textContent: t('dsNote') }),
+      el('div', { className: 'row' }, backupButtons(async () => { await loadPrefs(); await draw(); })), status,
+      el('p', { className: 'muted small', textContent: t('dsHow') }),
+      el('p', { className: 'muted small' }, `${t('dsVersion', { v: version })} · `,
+        el('a', { href: 'https://github.com/Mohamed-Ahmed-65/wordtrail/releases/latest', target: '_blank', rel: 'noopener', textContent: t('dsUpdate') })))
   ];
 }
 
@@ -577,10 +610,18 @@ const VIEWS = { home, review, level: async () => levelPage(await data(), address
 // `fresh` draws play their entrances; a redraw because something changed underneath stays still.
 async function draw(fresh = false) {
   const mine = ++drawing;
-  const content = await VIEWS[page]();
-  const { words: list, log } = await data();
+  let content;
+  let due = 0;
+  try {
+    content = await VIEWS[page]();
+    const { words: list, log } = await data();
+    due = queue(list, log, prefs).total;
+  } catch (e) {
+    console.warn('WordTrail page', e);
+    content = panel(null, el('p', { className: 'error', role: 'alert', textContent: `${t('error')} ${e.message}` }), button(t('again'), () => draw(true), 'primary'));
+  }
   if (mine !== drawing) return;
-  drawNav(queue(list, log, prefs).total);
+  drawNav(due);
   document.body.classList.toggle('calm', !fresh);
   $main.className = page;
   $main.replaceChildren(...[content].flat().filter(Boolean));
@@ -591,8 +632,16 @@ function route() {
   const [next, ...rest] = location.hash.slice(1).split('/');
   page = VIEWS[next] ? next : 'home';
   address = rest;
+  status.textContent = '';
+  quizBox.replaceChildren();
+  quizButton.disabled = false;
   if (page === 'review') { current = null; done = 0; }
   draw(true);
+  if (page === 'home' && address[0] === 'add') { // asked for from the popup
+    history.replaceState(null, '', '#home');
+    address = [];
+    openAddTime();
+  }
 }
 
 dark.addEventListener('change', theme);

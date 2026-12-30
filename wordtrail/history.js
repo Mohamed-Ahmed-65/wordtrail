@@ -3,6 +3,7 @@ import * as store from './words.js';
 import { openCard } from './card.js';
 import { minutesOf } from './card-data.js';
 import { habit, STAGES } from './habit.js';
+import { openAddTime, KIND_ICONS, kindName } from './addtime.js';
 
 const WT = globalThis.WT;
 const { el, t, send, iconButton } = WT;
@@ -117,7 +118,7 @@ function curve(series) {
     ...all.map((p, i) => (p.met ? svg('rect', { x: x(i) - 2, y: 119, width: 4, height: 7, rx: 2, class: 'met' }) : '')).filter(Boolean));
 }
 
-function ring(minutes, goal) {
+export function ring(minutes, goal) {
   const done = Math.min(1, minutes / goal);
   const arc = svg('circle', { cx: 60, cy: 60, r: 52, class: 'arc', pathLength: 1, 'stroke-dasharray': `${done} 1` });
   if (!done) arc.style.opacity = 0;
@@ -134,7 +135,7 @@ function habitPanel(data, setGoal) {
   return el('section', { className: 'panel habit' },
     el('header', {}, el('h2', { textContent: t('habit') }),
       el('div', { className: 'goal' }, el('span', { textContent: t('goalLabel') }),
-        el('div', { className: 'seg', role: 'group', 'aria-label': t('goalLabel') }, [5, 10, 20, 30].map((minutes) => el('button', {
+        el('div', { className: 'seg', role: 'group', 'aria-label': t('goalLabel') }, [5, 10, 20, 30, 60, 120].map((minutes) => el('button', {
           type: 'button', textContent: t('minShort', { n: minutes }), 'data-goal': minutes, 'aria-pressed': String(goal === minutes), onclick: () => setGoal(minutes)
         }))))),
     el('div', { className: 'now' },
@@ -181,7 +182,10 @@ function videoItem(video, day, i) {
   const link = (className, ...content) => el('a', { className, href: url, target: '_blank', rel: 'noopener' }, ...content);
   const share = el('i');
   share.style.width = `${Math.max(3, Math.round((100 * video.seconds) / Math.max(1, day.seconds)))}%`;
-  const image = video.media ? poster(video.media.poster) : thumbnail(video.id);
+  const image = video.manual ? WT.icon(KIND_ICONS[video.manual.kind] || 'plus') : video.media ? poster(video.media.poster) : thumbnail(video.id);
+  const minutes = el('span', { textContent: t('minShort', { n: minutesOf(video.seconds) }) });
+  const title = video.title || (video.manual ? kindName(video.manual.kind) : t('videoUntitled'));
+  const label = () => el('span', { dir: 'auto', textContent: title });
   // Removing asks twice: the first press only arms the button.
   const forget = iconButton('close', t('forget'), () => {
     if (!forget.classList.contains('armed')) {
@@ -193,14 +197,19 @@ function videoItem(video, day, i) {
     send({ type: 'forgetVideo', date: day.key, video: video.id }).catch((e) => console.warn(e));
   }, { className: 'ib forget' });
   return rise(el('li', {},
-    // A film or an episode added by hand has a poster and no page to open.
-    video.media
-      ? el('span', { className: 'thumb poster' }, image, el('span', { textContent: t('minShort', { n: minutesOf(video.seconds) }) }))
-      : link('thumb', image, el('span', { textContent: t('minShort', { n: minutesOf(video.seconds) }) })),
+    // A film or an episode has a poster, and what was added by hand has its kind: neither has a page to open.
+    video.manual
+      ? el('span', { className: 'thumb kind' }, image, minutes)
+      : video.media
+        ? el('span', { className: 'thumb poster' }, image, minutes)
+        : link('thumb', image, minutes),
     el('div', { className: 'about' },
-      video.media
-        ? el('a', { className: 'name', href: '#screen' }, el('span', { dir: 'auto', textContent: video.title || t('videoUntitled') }))
-        : link('name', el('span', { dir: 'auto', textContent: video.title || t('videoUntitled') })),
+      video.manual
+        ? el('span', { className: 'name' }, label())
+        : video.media
+          ? el('a', { className: 'name', href: '#screen' }, label())
+          : link('name', label()),
+      video.manual && video.title ? el('small', { textContent: kindName(video.manual.kind) }) : null,
       video.channel ? el('small', { dir: 'auto', textContent: video.channel }) : null,
       el('div', { className: 'share-bar' }, share),
       words.length ? el('div', { className: 'chips', dir: 'ltr' }, words.map((w) => el('span', { textContent: w.word }))) : null),
@@ -222,13 +231,14 @@ function dayPanel(data, key, go) {
         el('h2', { textContent: dateText(day.date, { weekday: 'long', day: 'numeric', month: 'long' }) }),
         key === today ? el('small', { textContent: t('today') }) : null),
       Object.assign(iconButton('newer', t('nextDay'), () => go(store.today(atNoon(day.date, 1))), { className: 'ib flip' }), { disabled: key >= today }),
+      el('button', { type: 'button', className: `btn ${empty ? 'primary' : ''} add-time`, textContent: t('addTime'), onclick: () => openAddTime(key) }),
       empty ? null : el('button', { type: 'button', className: 'btn primary make', textContent: t('makeCard'), onclick: () => openCard(day, data) })),
     empty
       ? el('p', { className: 'muted empty', textContent: t(key === today ? 'todayEmpty' : 'dayEmpty') })
       : [
         el('div', { className: 'stats' },
           stat(minutesOf(day.seconds), t('statMinutes'), 0),
-          stat(day.videos.length, t('statVideos'), 1),
+          stat(day.videos.filter((v) => !v.manual).length, t('statVideos'), 1),
           stat(day.saved.length, t('statWords'), 2),
           stat(day.reviewed, t('statReviews'), 3)),
         day.videos.length ? el('ul', { className: 'videos' }, day.videos.map((v, i) => videoItem(v, day, i + 2))) : null,
@@ -294,7 +304,11 @@ export function historyPage(data, [day, action] = []) {
     dayBox.replaceChildren(dayPanel(data, key, go));
     window.history.replaceState(null, '', `#history/${key}`);
   };
-  year = heatmap(data.days, selected, go);
+  // The day is above the year, so choosing a square brings it into view.
+  year = heatmap(data.days, selected, (key) => {
+    go(key);
+    weekBox.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  });
   weekBox.replaceChildren(weekStrip(data, selected, go));
   dayBox.replaceChildren(dayPanel(data, selected, go));
   if (action === 'card') {
@@ -307,11 +321,11 @@ export function historyPage(data, [day, action] = []) {
       el('h1', { textContent: t('history') }),
       el('button', { type: 'button', className: 'btn primary', textContent: t('todayCard'), onclick: () => { go(store.today()); openCard(dayData(store.today(), data), data); } })),
     habitBox,
+    weekBox,
+    dayBox,
     el('section', { className: 'panel' },
       el('h2', { textContent: t('yourYear') }),
       el('p', { className: 'muted small', textContent: t('yearMinutes', { m: yearMinutes, d: active.length }) }),
-      year),
-    weekBox,
-    dayBox
+      year)
   ];
 }

@@ -210,7 +210,7 @@
     }
     if (!built || !state.prefs) return;
     if (what === 'line') return highlight();
-    if (what === 'loop' || what === 'sheet') return;
+    if (what === 'loop' || what === 'lap' || what === 'clip' || what === 'sheet') return; // nothing listed changes with these
     chrome_();
     if (tab === 'practice' && what !== 'video') return;
     const top = body.scrollTop;

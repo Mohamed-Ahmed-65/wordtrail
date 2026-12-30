@@ -83,7 +83,7 @@
       const written = token.replace(/^[^\p{L}]+|[^\p{L}'’]+$/gu, '');
       let parts = [[clean, written]];
       const short = clean.match(/^([a-z]+)('m|'re|'ve|'ll|'d|'s)$/);
-      if (JOINED[clean]) parts = JOINED[clean].map((w) => [w, written]);
+      if (Object.hasOwn(JOINED, clean)) parts = JOINED[clean].map((w) => [w, written]);
       else if (short) parts = [[short[1], written.slice(0, short[1].length)], [SHORT[short[2]], written.slice(short[1].length)]];
       else if (/^[a-z]+n't$/.test(clean)) parts = [[clean.slice(0, -3), written.slice(0, -3)], ['not', written.slice(-3)]];
       for (const [word, surface] of parts) if (word) out.push({ word, surface, at, end: false });

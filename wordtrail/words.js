@@ -87,6 +87,31 @@ export const addScreen = ({ date, items }) => inTurn(async () => {
   await chrome.storage.local.set({ watch: all, days: totals });
 });
 
+// ---- English done away from YouTube, written in by the learner ----
+
+export const KINDS = ['listening', 'reading', 'speaking', 'writing', 'course', 'other'];
+const manualOf = (m) => (m && KINDS.includes(m.kind) ? { kind: m.kind } : null);
+
+// Kept in the history beside the videos, so the goal, the streak, the card and the backup all count it.
+// Returns the entry's name, for taking it back (forgetVideo).
+export const addTime = ({ date, minutes, kind, title }) => inTurn(async () => {
+  if (!/^\d{4}-\d\d-\d\d$/.test(date) || date > today()) throw new Error('A day in the past or today is needed.');
+  const amount = Math.min(600, Math.max(0, Math.round(minutes) || 0)) * 60;
+  if (!amount || !KINDS.includes(kind)) throw new Error('Choose what you did and for how long.');
+  const all = await watch();
+  const totals = await days();
+  const key = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  (all[date] ||= {})[key] = { seconds: amount, first: Date.now(), last: Date.now(), at: 0, title: short(title, 100), channel: '', manual: { kind } };
+  const total = (totals[date] ||= {});
+  total.watched = (total.watched || 0) + amount;
+  await chrome.storage.local.set({ watch: all, days: totals });
+  return key;
+});
+
+// A timer that outlives the page: { startedAt, stoppedAt? } until its time is added or thrown away.
+export const timer = () => read('timer', null);
+export const setTimer = (value) => inTurn(() => chrome.storage.local.set({ timer: value }));
+
 export const watched = ({ seconds, video, title, channel, at }) => inTurn(async () => {
   await addToDay('watched', seconds);
   if (!seconds || !videoIdOk(video)) return;
@@ -184,6 +209,15 @@ export const giveContext = ({ word, sentence, translation, url, time }) => inTur
 export const placement = () => read('placement', null);
 export const savePlacement = (result) => inTurn(() => chrome.storage.local.set({ placement: result }));
 
+// A meaning asked for before the word was saved: given to it only if it has none.
+export const fillCard = (word, card) => inTurn(async () => {
+  const list = await words();
+  const entry = list.find((w) => same(w.word, String(word)));
+  if (!entry || entry.card) return;
+  entry.card = card;
+  await chrome.storage.local.set({ words: list });
+});
+
 export const setCard = (word, card) => inTurn(async () => {
   const list = await words();
   const entry = list.find((w) => same(w.word, word));
@@ -234,19 +268,30 @@ export async function backup() {
   const list = await words();
   const audio = {};
   for (const entry of list.filter((w) => w.audio)) audio[entry.word] = await sound(entry.word);
-  return { app: 'wordtrail', version: 1, saved: new Date().toISOString(), words: list, marks: await marks(), days: await days(), log: await log(), watch: await watch(), placement: await placement(), focus: await focus(), audio };
+  return { app: 'wordtrail', version: 1, saved: new Date().toISOString(), words: list, marks: await marks(), days: await days(), log: await log(), watch: await watch(), placement: await placement(), focus: await focus(), prefs: await read('prefs', null), audio };
 }
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const goodCard = (card) => card && [card.due, card.stability, card.difficulty, card.state].every(finite);
 const text = (value) => (typeof value === 'string' ? value : '');
 
+// The level test result, if the file's one has the shape the level page reads.
+const tested = (p) => (p && /^[ABC][12]$/.test(p.level)
+  ? { level: p.level, ...(finite(p.at) ? { at: p.at } : {}), ...(p.below === true ? { below: true } : {}), ...(p.unsure === true ? { unsure: true } : {}),
+    ...(p.scores && typeof p.scores === 'object' ? { scores: Object.fromEntries(Object.entries(p.scores).filter(([, v]) => finite(v))) } : {}) }
+  : null);
+
 // A backup is a file anyone could have edited: keep only what has the expected shape. Nothing already saved is lost.
 export const restore = (data) => inTurn(async () => {
   if (data?.app !== 'wordtrail' || !Array.isArray(data.words)) throw new Error('This is not a WordTrail backup.');
   const list = await words();
   const have = new Set(list.map((w) => w.word.toLowerCase()));
-  const added = data.words.filter((w) => text(w?.word) && !have.has(w.word.toLowerCase())).map((w) => {
+  const fresh = data.words.filter((w) => {
+    const id = text(w?.word).toLowerCase();
+    if (!id || have.has(id)) return false;
+    return Boolean(have.add(id)); // the same word twice in the file is one word
+  });
+  const added = fresh.map((w) => {
     const base = upgrade({ word: w.word, created: finite(w.created) ? w.created : Date.now() });
     for (const type of TYPES) if (goodCard(w.cards?.[type])) base.cards[type] = w.cards[type];
     const card = w.card && typeof w.card === 'object'
@@ -262,23 +307,31 @@ export const restore = (data) => inTurn(async () => {
     sounds[soundKey(entry.word)] = { audio: clip.audio, from: seconds(clip.from), to: seconds(clip.to) };
   }
   const known = Object.fromEntries(Object.entries(data.marks || {}).filter(([, v]) => v === 'known' || v === 'learning'));
-  const allDays = await days();
-  for (const [date, day] of Object.entries(data.days || {})) {
-    if (/^\d{4}-\d\d-\d\d$/.test(date) && !allDays[date]) allDays[date] = Object.fromEntries(Object.entries(day || {}).filter(([, v]) => finite(v)));
-  }
   const history = await log();
   const seen = new Set(history.map((e) => `${e.t}|${e.word}`));
   for (const e of Array.isArray(data.log) ? data.log : []) {
     if (finite(e?.t) && text(e.word) && !seen.has(`${e.t}|${e.word}`)) history.push({ t: e.t, word: e.word, type: e.type, rating: e.rating, state: e.state });
   }
   const seenVideos = await watch();
+  const brought = {}; // date -> seconds of the videos that day did not have
   for (const [date, videos] of Object.entries(data.watch || {})) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date)) continue;
     for (const [id, v] of Object.entries(videos || {})) {
       if (!videoIdOk(id) || !finite(v?.seconds) || seenVideos[date]?.[id]) continue;
       const media = mediaOf(v.media);
-      (seenVideos[date] ||= {})[id] = { ...(media ? { media } : {}), seconds: v.seconds, first: finite(v.first) ? v.first : 0, last: finite(v.last) ? v.last : 0, at: finite(v.at) ? v.at : 0, title: short(v.title, 200), channel: short(v.channel, 100) };
+      const manual = manualOf(v.manual);
+      (seenVideos[date] ||= {})[id] = { ...(media ? { media } : {}), ...(manual ? { manual } : {}), seconds: v.seconds, first: finite(v.first) ? v.first : 0, last: finite(v.last) ? v.last : 0, at: finite(v.at) ? v.at : 0, title: short(v.title, 200), channel: short(v.channel, 100) };
+      brought[date] = (brought[date] || 0) + v.seconds;
     }
+  }
+  // A day both have keeps the larger of each number (restoring twice changes nothing), plus the videos brought in.
+  const allDays = await days();
+  for (const date of new Set([...Object.keys(data.days || {}), ...Object.keys(brought)])) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(date)) continue;
+    const day = (allDays[date] ||= {});
+    const had = day.watched || 0;
+    for (const [name, value] of Object.entries(data.days?.[date] || {})) if (finite(value)) day[name] = Math.max(day[name] || 0, value);
+    if (brought[date]) day.watched = Math.max(day.watched || 0, had + brought[date]);
   }
   const met = await focus();
   for (const item of (Array.isArray(data.focus?.items) ? data.focus.items : []).map(metSentence).filter(Boolean)) {
@@ -288,8 +341,9 @@ export const restore = (data) => inTurn(async () => {
     if (TENSE.test(name) && !met.stats[name] && finite(n?.right) && finite(n?.wrong)) met.stats[name] = { right: n.right, wrong: n.wrong };
   }
   met.items = met.items.slice(0, 300);
+  const level = !(await placement()) && tested(data.placement);
   await chrome.storage.local.set({
-    focus: met, watch: seenVideos, ...sounds, words: [...list, ...added], marks: { ...known, ...(await marks()) }, days: allDays, log: history.sort((a, b) => a.t - b.t).slice(-20000)
+    ...(level ? { placement: level } : {}), focus: met, watch: seenVideos, ...sounds, words: [...list, ...added], marks: { ...known, ...(await marks()) }, days: allDays, log: history.sort((a, b) => a.t - b.t).slice(-20000)
   });
   return added.length;
 });

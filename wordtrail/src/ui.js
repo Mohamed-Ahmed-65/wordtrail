@@ -30,6 +30,9 @@
     bookmark: 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z',
     check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z', plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
     grip: 'M9 4h2v2H9zm4 0h2v2h-2zM9 11h2v2H9zm4 0h2v2h-2zM9 18h2v2H9zm4 0h2v2h-2z',
+    pen: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z',
+    school: 'M12 3 1 9l11 6 9-4.91V17h2V9zM5 13.18v4L12 21l7-3.82v-4L12 17z',
+    timer: 'M9 1h6v2H9zm2 13h2V8h-2zm8-6.6 1.4-1.4-1.4-1.4-1.4 1.4A9 9 0 1 0 19 7.4zM12 20a7 7 0 1 1 0-14 7 7 0 0 1 0 14z',
     trail: 'M5 19a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm7-5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm7-5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z'
   };
 
@@ -64,7 +67,7 @@
     return text.split(WT.subs.WORD).map((part) => {
       if (!/^\p{L}/u.test(part)) return part;
       const id = WT.subs.normalize(part);
-      const mark = marks[id] || (WT.subs.isCommon(id) ? 'common' : 'new');
+      const mark = WT.subs.markOf(marks, id) || (WT.subs.isCommon(id) ? 'common' : 'new');
       return el('span', {
         className: 'w', textContent: part, tabIndex: 0, role: 'button', 'data-word': id, 'data-mark': mark,
         onclick: (e) => { e.stopPropagation(); onWord(part, e.currentTarget); },
@@ -96,7 +99,7 @@
     try { source?.stop(); } catch { /* already over */ }
   }
 
-  async function play(data, rate) {
+  async function play(data, rate, mine) {
     const bytes = Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), (c) => c.charCodeAt(0));
     try {
       // A media element keeps the pitch when slowed down.
@@ -105,11 +108,14 @@
       audible.playbackRate = rate;
       await audible.play();
     } catch {
+      if (mine !== turn) return; // stopped for a newer word, not refused
       // A page may refuse the element; decoded sound is not subject to that.
       context ||= new AudioContext();
       await context.resume();
+      const buffer = await context.decodeAudioData(bytes.buffer);
+      if (mine !== turn) return;
       source = context.createBufferSource();
-      source.buffer = await context.decodeAudioData(bytes.buffer);
+      source.buffer = buffer;
       source.playbackRate.value = rate;
       source.connect(context.destination);
       source.start();
@@ -123,7 +129,7 @@
       try {
         const found = await send({ type: 'pronounce', word: text });
         if (mine !== turn) return;
-        if (found.audio) return await play(found.audio, rate < 0.8 ? 0.75 : 1);
+        if (found.audio) return await play(found.audio, rate < 0.8 ? 0.75 : 1, mine);
       } catch (e) {
         console.warn('WordTrail recording', e);
       }

@@ -2,6 +2,7 @@
 import * as media from './media.js';
 import * as store from './words.js';
 import { atNoon, dateText } from './history.js';
+import { dateChips, dayOf } from './addtime.js';
 
 const WT = globalThis.WT;
 const { el, t, send, icon, iconButton } = WT;
@@ -19,7 +20,6 @@ const hm = (minutes) => (minutes >= 60 ? t('scHm', { h: Math.floor(minutes / 60)
 const code = (season, number) => `S${season} E${number}`;
 // Arabic counts one, two, a few and many differently.
 const episodeCount = (n) => t(n === 1 ? 'scEpisode1' : n === 2 ? 'scEpisode2' : n <= 10 ? 'scEpisodesFew' : 'scEpisodes', { n });
-const dayOf = () => (state.date === 'today' ? store.today() : state.date === 'yesterday' ? store.today(atNoon(new Date(), -1)) : state.other || store.today());
 const sourceName = (id) => media.SOURCES.find((s) => s.id === id)?.name || id;
 const errorText = (problem) => t(`scErr_${['key', 'limit'].includes(problem.code) ? problem.code : 'network'}`, { s: sourceName(problem.source) });
 
@@ -208,23 +208,6 @@ async function showSeason(season, choose) {
   }
 }
 
-function dateChips() {
-  const label = () => (state.date === 'other' && state.other ? dateText(atNoon(new Date(`${state.other}T12:00`)), { day: 'numeric', month: 'short' }) : t('scOtherDay'));
-  const picker = el('input', { type: 'date', max: store.today(), value: state.other || store.today(), 'aria-label': t('scOtherDay'), hidden: state.date !== 'other' });
-  picker.addEventListener('change', () => { state.other = picker.value > store.today() ? store.today() : picker.value; other.textContent = label(); });
-  const chips = [['today', t('scToday')], ['yesterday', t('scYesterday')], ['other', label()]].map(([value, text]) => el('button', {
-    type: 'button', textContent: text, 'data-date': value, 'aria-pressed': String(state.date === value),
-    onclick: () => {
-      state.date = value;
-      chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.date === value)));
-      picker.hidden = value !== 'other';
-      if (value === 'other') { state.other ||= picker.value; other.textContent = label(); picker.showPicker?.(); }
-    }
-  }));
-  const other = chips[2];
-  return el('div', { className: 'when' }, el('div', { className: 'seg' }, chips), picker);
-}
-
 // The bar that stays at the foot: what will be added, when, and the one button that does it.
 function addBar() {
   const view = state.open;
@@ -237,7 +220,7 @@ function addBar() {
     type: 'button', className: 'btn primary big', textContent: t('scAdd'), disabled: !total,
     onclick: async () => { button.disabled = true; await add(view.item, film ? null : picked, view.minutes, stage.querySelector('.detail > .art')); }
   });
-  return el('div', { className: 'addbar' }, el('strong', { className: 'sum', textContent: summary }), dateChips(), button);
+  return el('div', { className: 'addbar' }, el('strong', { className: 'sum', textContent: summary }), dateChips(state), button);
 }
 
 function filmFields() {
@@ -336,7 +319,7 @@ function paintStage() {
 // ---- adding ----
 
 async function add(item, episodes, minutes, picture) {
-  const date = dayOf();
+  const date = dayOf(state);
   const base = { source: item.source, id: item.id, poster: item.poster };
   const items = episodes
     ? episodes.map((e) => ({ key: media.entryKey(item, e), title: item.title, channel: [code(e.season, e.number), e.name].filter(Boolean).join(' · '), minutes: e.minutes || minutes, media: { ...base, kind: 'episode', season: e.season, episode: e.number } }))

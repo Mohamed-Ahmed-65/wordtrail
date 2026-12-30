@@ -63,7 +63,7 @@
     line.text.split(' ').forEach((token, i) => {
       for (const word of token.match(new RegExp(subs.WORD, 'gu')) || []) {
         const id = subs.normalize(word);
-        const mark = state.marks[id];
+        const mark = subs.markOf(state.marks, id);
         const name = i > 0 && /^\p{Lu}/u.test(word) && !/[.!?]$/.test(line.text.split(' ')[i - 1]);
         if (mark === 'known' || name || word.length < 3 || (!mark && subs.isCommon(id))) continue;
         if (Object.keys(glosses).length && !glosses[id] && mark !== 'learning') continue;
@@ -175,7 +175,8 @@
     if (!line || dock.hidden) return;
     const tokens = english.querySelectorAll('.tok');
     let current = -1;
-    if (line.times) line.times.forEach((at, i) => { if (time >= at - 0.05) current = i; });
+    // Real times run a little ahead of the voice; estimated ones get the benefit of the doubt.
+    if (line.times) line.times.forEach((at, i) => { if (time >= at + (line.ends?.[i] !== undefined ? 0.05 : -0.05)) current = i; });
     tokens.forEach((token, i) => {
       token.classList.toggle('later', Boolean(line.times) && i > current);
       token.classList.toggle('now', i === current && app.playing());
@@ -697,7 +698,9 @@
     stage.classList.toggle('idle', idle);
     stage.classList.toggle('shorts', location.pathname.startsWith('/shorts/'));
     const size = { s: 0.85, m: 1, l: 1.25 }[state.prefs.size] || 1;
-    const next = (Math.min(1.7, Math.max(0.7, player.clientWidth / 900)) * size).toFixed(2);
+    // By the picture, not the player: in theater mode the player is far wider than what is shown.
+    const picture = Math.min(player.clientWidth, (player.clientHeight * 16) / 9);
+    const next = (Math.min(1.7, Math.max(0.7, picture / 900)) * size).toFixed(2);
     if (next !== scale) { scale = next; stage.style.setProperty('--s', next); }
     renderStatus();
     if (ad || !state.prefs.enabled) return;
