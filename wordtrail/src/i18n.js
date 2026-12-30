@@ -271,6 +271,7 @@
     askWhy: ['ليه الزمن ده هنا؟ الكلام عن إمتى؟', 'Why this tense? When is it about?'],
     wayVideo: ['من الفيديو', 'Video'], wayListen: ['اسمع', 'Listen'], waySlow: ['ببطء', 'Slow'],
     wayDictionary: ['القاموس', 'Dictionary'], wayRepeat: ['كرّر', 'Repeat'],
+    moveSubs: ['اسحب لتغيير مكان الترجمة · دوستين ترجّعها', 'Drag to move the subtitles · double-click to put them back'],
 
     // the flashcard
     aiTitle: ['بالذكاء الاصطناعي', 'With AI'], aiExplain: ['اشرحها', 'Explain it'], aiExamples: ['أمثلة تانية', 'More examples'],

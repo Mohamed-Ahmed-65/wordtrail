@@ -8,6 +8,10 @@ button:focus-visible { outline: 2px solid var(--v-primary); outline-offset: 2px;
 .dock { position: absolute; left: 0; right: 0; bottom: calc(66px * var(--s)); display: flex; flex-direction: column; align-items: center; gap: calc(10px * var(--s)); padding: 0 4%; transition: bottom .25s var(--ease); }
 .idle .dock { bottom: calc(20px * var(--s)); }
 .shorts .dock { bottom: 22%; }
+/* Moved by the viewer: its own place wins, and it follows the pointer without lagging behind. */
+.stage.moved .dock { bottom: var(--lift); }
+.stage.dragging .dock { transition: none; }
+.stage.dragging .tools { opacity: 1; transform: none; }
 .subs { pointer-events: auto; max-width: min(100%, 1000px); padding: calc(4px * var(--s)) calc(14px * var(--s)) calc(6px * var(--s)); border-radius: calc(8px * var(--s)); background: rgba(8, 8, 8, .6); text-align: center; user-select: text; }
 .en { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; column-gap: .28em; row-gap: 2px; font-size: calc(23px * var(--s)); line-height: 1.4; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); }
 .tok { display: inline-flex; align-items: flex-end; transition: color .06s linear; }
@@ -114,7 +118,11 @@ kbd { font: 600 11px var(--font); border: 1px solid var(--border); border-radius
 .taping i { width: 8px; height: 8px; border-radius: 50%; background: var(--v-record); }
 
 /* Repeat and save, on the sentence itself. */
-.subs { position: relative; }
+.subs { position: relative; cursor: grab; touch-action: none; }
+.stage.dragging .subs, .stage.dragging .subs * { cursor: grabbing; }
+.tr { cursor: text; }
+.tr.peek { cursor: help; }
+.tools .grip { cursor: grab; touch-action: none; }
 .tools { position: absolute; right: 10px; bottom: 100%; display: flex; gap: 2px; padding: 2px 4px; border-radius: 12px 12px 0 0; background: var(--glass); direction: ltr; opacity: 0; transform: translateY(5px); transition: opacity .15s, transform .15s var(--ease); }
 .subs.aimed:hover .tools, .tools:focus-within { opacity: 1; transform: none; }
 .tools .ib { width: 30px; height: 30px; }

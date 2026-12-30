@@ -46,7 +46,7 @@ One family for Latin and Arabic. Subtitle size scales with the player width and 
 
 ## Layout
 
-Subtitle centred above the control bar, lower when YouTube hides it. The card sits above its word and covers the sentence only when it needs the room. Transcript and practice sit in the column beside the video; with no column (full screen, Shorts) they open as a sheet over the paused video.
+Subtitle centred above the control bar, lower when YouTube hides it. The card sits above its word and covers the sentence only when it needs the room. Transcript and practice sit in the column beside the video; with no column (full screen, Shorts) they open as a sheet over the paused video. Some videos have captions burnt into the picture, so the box can be dragged anywhere on it (by its edge or the grip in its tools) and stays there; a double click puts it back, and near the top the card opens below the word.
 
 ## Elevation & Depth
 

@@ -151,9 +151,9 @@ async function open(url) {
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, code, key: text, ...(type === 'keyDown' && text.length === 1 ? { text } : {}) }, sessionId);
   };
   const scheme = (value) => cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }, sessionId);
-  const mouse = async (points) => {
+  const mouse = async (points, clickCount = 1) => {
     await front();
-    const send = (type, [x, y], buttons) => cdp('Input.dispatchMouseEvent', { type, x, y, buttons, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', clickCount: 1 }, sessionId);
+    const send = (type, [x, y], buttons) => cdp('Input.dispatchMouseEvent', { type, x, y, buttons, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', clickCount }, sessionId);
     await send('mouseMoved', points[0], 0);
     await send('mousePressed', points[0], 1);
     for (const p of points.slice(1)) await send('mouseMoved', p, 1);
@@ -239,6 +239,34 @@ try {
   await sleep(700);
   ok('the subtitles follow the size of the picture, not of the black bars', await stageSize() < 1);
   await page.run(`document.querySelector('#movie_player').style.width = '854px'`);
+  // some videos have captions burnt into the picture: the subtitles can be taken somewhere else
+  const boxAt = () => page.run(`(() => { const r = ${O}.querySelector('.subs').getBoundingClientRect(); const s = ${O}.querySelector('.stage').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, stageTop: s.top, stageLeft: s.left, stageW: s.width }; })()`);
+  const placed = () => app.run(`chrome.storage.local.get('prefs').then((d) => ({ lift: d.prefs?.lift, slide: d.prefs?.slide }))`);
+  await video('v.pause(); v.currentTime = 1.2;');
+  await sleep(500);
+  const usual = await boxAt();
+  const edge = [usual.x + 5, usual.y + usual.h / 2]; // the box's own padding, not a word
+  await page.mouse([edge, [edge[0] + 20, edge[1] - 100], [edge[0] + 60, edge[1] - 600]]);
+  await sleep(400);
+  const high = await boxAt();
+  ok('the subtitles can be dragged up the picture, and stay inside it', high.y < usual.y - 150 && high.y >= high.stageTop + 30 && high.x > usual.x + 20 && high.x + high.w <= high.stageLeft + high.stageW);
+  await until('place saved', async () => (await placed()).lift > 0.3);
+  ok('the place is remembered', true);
+  await sleep(400);
+  ok('and survives the next redraw', Math.abs((await boxAt()).y - high.y) < 3);
+  await page.run(`${word('bakery')}.click()`);
+  await sleep(400);
+  ok('with the line at the top the word card opens under it', await page.run(`(() => { const c = ${O}.querySelector('.card').getBoundingClientRect(); const w = ${word('bakery')}.getBoundingClientRect(); return c.top >= w.bottom; })()`));
+  await page.shot('moved.png');
+  await page.run(`${word('bakery')}.click()`);
+  const now = await boxAt();
+  const grab = [now.x + 5, now.y + now.h / 2];
+  await page.mouse([grab]);
+  await page.mouse([grab], 2);
+  await until('put back', async () => (await placed()).lift === -1);
+  await sleep(500);
+  ok('a double click puts them back where they were', Math.abs((await boxAt()).y - usual.y) < 3);
+  await video('await v.play();');
   ok('Arabic line is blurred until hover', await until('tr', () => page.run(`${O}.querySelector('.tr').classList.contains('peek') && ${O}.querySelector('.tr').textContent.includes('مخبز')`)));
   await sleep(400);
   ok('words light up with the voice', await page.run(`!!${O}.querySelector('.tok.now') && !!${O}.querySelector('.tok.later')`));
@@ -597,7 +625,7 @@ try {
   ok('Escape stops the repeat', await page.run(`${O}.querySelector('.loop').hidden`));
   await video('v.pause();');
   await page.key('KeyB', 'b');
-  await until('sentence saved', () => page.run(`${O}.querySelector('.tools .ib:nth-child(2)').classList.contains('on')`));
+  await until('sentence saved', () => page.run(`${O}.querySelector('.tools .ib:nth-child(3)').classList.contains('on')`));
   ok('B saves the whole sentence', true);
   // Part of a sentence, from the word card: the word looked up is one end, the next word pressed is the other.
   await page.run(`${word('queue')}.click()`);

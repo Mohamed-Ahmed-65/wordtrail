@@ -7,7 +7,7 @@ const AI_DEFAULTS = { provider: 'anthropic', keys: {}, models: {}, customBase: '
 const PREF_DEFAULTS = {
   uiLang: 'ar', native: 'ar', level: 'A2', target: 'B2', tested: false, enabled: true, translation: 'hover',
   mode: 'watch', help: 'ar', autoHints: true, hoverPause: true, autoCaptions: true, size: 'm', panel: true, theme: 'sage', appearance: 'auto', goal: 10, voice: '',
-  newPerDay: 20, reviewsPerDay: 200, retention: 90, cloze: true, listening: true, cardMotion: true, focus: '', focusAsk: true
+  newPerDay: 20, reviewsPerDay: 200, retention: 90, cloze: true, listening: true, cardMotion: true, focus: '', focusAsk: true, lift: -1, slide: 0
 };
 const LANGUAGES = { ar: 'Arabic', fr: 'French', es: 'Spanish', tr: 'Turkish', ur: 'Urdu', id: 'Indonesian', fa: 'Persian', de: 'German', 'zh-Hans': 'Chinese' };
 

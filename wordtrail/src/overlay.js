@@ -17,7 +17,9 @@
   // Asking is done in another app, so the video waits.
   const hold = () => { hoverPaused = false; app.video()?.pause(); };
   const lineAsk = WT.ask.button(() => { const line = lineAt(); return line && { kind: 'line', text: line.text, ...WT.ask.around(line) }; }, { before: hold });
-  const tools = el('div', { className: 'tools' }, lineLoop, lineSave, lineAsk);
+  const grip = iconButton('grip', '', () => {}); // takes the subtitles somewhere else
+  grip.classList.add('grip');
+  const tools = el('div', { className: 'tools' }, grip, lineLoop, lineSave, lineAsk);
   const subtitles = el('div', { className: 'subs' }, tools, english, translated);
   const dock = el('div', { className: 'dock' }, subtitles, after);
   const status = el('div', { className: 'status', role: 'status' });
@@ -137,7 +139,7 @@
     state.blank = -1;
     studyShown = -1;
     if (dock.hidden || !line) return;
-    for (const [node, label] of [[lineAsk, 'ask'], [lineLoop, 'repeatLine'], [lineSave, 'saveLine']]) { node.title = t(label); node.setAttribute('aria-label', t(label)); }
+    for (const [node, label] of [[grip, 'moveSubs'], [lineAsk, 'ask'], [lineLoop, 'repeatLine'], [lineSave, 'saveLine']]) { node.title = t(label); node.setAttribute('aria-label', t(label)); }
     lineSave.classList.toggle('on', state.saved.has(line.text.toLowerCase()));
 
     subtitles.classList.remove('aimed');
@@ -166,7 +168,83 @@
     });
     WT.focus?.decorate(line, english);
     light();
+    seat();
   }
+
+  // ---- where the subtitles sit ----
+
+  // Some videos have captions burnt into the picture, so the line can be put anywhere on it. The place is kept
+  // as shares of the picture's size, so it holds in theater and full screen. Below zero means "where it usually is".
+  let moving = null;
+  function seat() {
+    const { lift, slide } = moving?.to || state.prefs || {};
+    const placed = lift >= 0;
+    stage.classList.toggle('moved', placed);
+    if (!placed) { dock.style.transform = ''; return null; }
+    const height = stage.clientHeight;
+    const width = stage.clientWidth;
+    if (!height || dock.hidden) return null;
+    // Clear of YouTube's controls while they show, and of the top edge, where the line's buttons need room.
+    const floor = stage.classList.contains('idle') || moving ? 4 : 58 * (Number(scale) || 1);
+    const up = Math.max(floor, Math.min(lift * height, height - dock.offsetHeight - 44));
+    const room = Math.max(0, (width - subtitles.offsetWidth) / 2 - 4);
+    const across = Math.max(-room, Math.min(room, slide * width));
+    stage.style.setProperty('--lift', `${Math.round(up)}px`);
+    dock.style.transform = `translateX(${Math.round(across)}px)`;
+    return { lift: up / height, slide: across / width };
+  }
+
+  function keep(place) {
+    Object.assign(state.prefs, place); // at once, so it does not jump back while it is being saved
+    seat();
+    app.change({ type: 'setPrefs', patch: place }).catch((e) => console.warn('WordTrail', e));
+  }
+  // Where the box is now, in the same shares.
+  function spot() {
+    const box = stage.getBoundingClientRect();
+    const at = subtitles.getBoundingClientRect();
+    return {
+      lift: (box.bottom - dock.getBoundingClientRect().bottom) / box.height,
+      slide: (at.left + at.width / 2 - box.left - box.width / 2) / box.width
+    };
+  }
+  // Words, the translation and the other buttons keep their own presses; the rest of the box is a handle.
+  const handle = (node) => !node.closest('.tok, .tr, button:not(.grip)');
+
+  subtitles.addEventListener('pointerdown', (event) => {
+    if (event.button || !handle(event.target)) return;
+    event.preventDefault();
+    moving = { x: event.clientX, y: event.clientY, from: spot(), to: null };
+    subtitles.setPointerCapture(event.pointerId);
+  });
+  subtitles.addEventListener('pointermove', (event) => {
+    if (!moving) return;
+    const dx = event.clientX - moving.x;
+    const dy = event.clientY - moving.y;
+    if (!moving.to && Math.hypot(dx, dy) < 5) return; // a press, not yet a drag
+    stage.classList.add('dragging');
+    moving.to = { lift: Math.max(0, moving.from.lift - dy / stage.clientHeight), slide: moving.from.slide + dx / stage.clientWidth };
+    seat();
+  });
+  const drop = () => {
+    if (!moving) return;
+    const place = moving.to && seat();
+    moving = null;
+    stage.classList.remove('dragging');
+    if (place) keep(place);
+  };
+  subtitles.addEventListener('pointerup', drop);
+  subtitles.addEventListener('pointercancel', drop);
+  const putBack = () => keep({ lift: -1, slide: 0 });
+  subtitles.addEventListener('dblclick', (event) => { if (handle(event.target)) putBack(); });
+  grip.addEventListener('keydown', (event) => {
+    const step = { ArrowUp: [0.03, 0], ArrowDown: [-0.03, 0], ArrowLeft: [0, -0.03], ArrowRight: [0, 0.03] }[event.key];
+    if (event.key !== 'Home' && !step) return;
+    event.preventDefault();
+    if (!step) return putBack();
+    const now = spot();
+    keep({ lift: Math.max(0, now.lift + step[0]), slide: now.slide + step[1] });
+  });
 
   // Words light up as they are said.
   function light() {
@@ -376,14 +454,17 @@
   }
 
   // The card sits above the word, and only covers the sentence when it needs the room.
+  // With the subtitles moved to the top of the picture, the card opens under the word instead.
   let anchor = 64;
+  let below = false;
   function fit() {
     if (card.hidden) return;
     const height = stage.clientHeight;
     card.style.maxHeight = 'none';
-    const bottom = Math.max(12, Math.min(anchor, height - card.offsetHeight - 12));
-    card.style.bottom = `${bottom}px`;
-    card.style.maxHeight = `${height - bottom - 12}px`;
+    const edge = Math.max(12, Math.min(anchor, height - card.offsetHeight - 12));
+    card.style.top = below ? `${edge}px` : 'auto';
+    card.style.bottom = below ? 'auto' : `${edge}px`;
+    card.style.maxHeight = `${height - edge - 12}px`;
   }
 
   // It grows out of the word that was clicked.
@@ -393,10 +474,11 @@
     const width = Math.min(380, box.width - 24);
     const center = at ? at.left + at.width / 2 - box.left : box.width / 2;
     const left = Math.max(12, Math.min(box.width - width - 12, center - width / 2));
-    anchor = at ? Math.max(12, box.bottom - at.top + 8) : 64;
+    below = Boolean(at) && english.contains(from) && at.top - box.top < box.height * 0.4;
+    anchor = at ? Math.max(12, below ? subtitles.getBoundingClientRect().bottom - box.top + 8 : box.bottom - at.top + 8) : 64;
     card.style.width = `${width}px`;
     card.style.left = `${left}px`;
-    card.style.transformOrigin = `${center - left}px 100%`;
+    card.style.transformOrigin = `${center - left}px ${below ? '0%' : '100%'}`;
     fit();
     move(card, [{ opacity: 0, transform: 'translateY(14px) scale(.8)' }, { opacity: 1, transform: 'none' }]);
   }
@@ -749,6 +831,7 @@
     if (next !== scale) { scale = next; stage.style.setProperty('--s', next); }
     renderStatus();
     if (ad || !state.prefs.enabled) return;
+    seat();
     if (state.ai && state.prefs.autoHints && state.source === 'track' && glossFor !== state.videoId && app.playing()) loadGlosses();
     light();
     glide();
