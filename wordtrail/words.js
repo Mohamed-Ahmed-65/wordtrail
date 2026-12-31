@@ -91,18 +91,21 @@ export const addScreen = ({ date, items }) => inTurn(async () => {
 // ---- English done away from YouTube, written in by the learner ----
 
 export const KINDS = ['listening', 'reading', 'speaking', 'writing', 'course', 'other'];
-const manualOf = (m) => (m && KINDS.includes(m.kind) ? { kind: m.kind } : null);
+const web = (value) => (typeof value === 'string' && value.length <= 1000 && value.startsWith('https://') ? value : '');
+// What was added by hand may carry the address of the song or video, and its picture.
+const manualOf = (m) => (m && KINDS.includes(m.kind) ? { kind: m.kind, ...(web(m.url) ? { url: m.url } : {}), ...(web(m.poster) ? { poster: m.poster } : {}) } : null);
 
 // Kept in the history beside the videos, so the goal, the streak, the card and the backup all count it.
 // Returns the entry's name, for taking it back (forgetVideo).
-export const addTime = ({ date, minutes, kind, title }) => inTurn(async () => {
+export const addTime = ({ date, minutes, seconds, kind, title, url, poster }) => inTurn(async () => {
   if (!/^\d{4}-\d\d-\d\d$/.test(date) || date > today()) throw new Error('A day in the past or today is needed.');
-  const amount = Math.min(600, Math.max(0, Math.round(minutes) || 0)) * 60;
+  // A linked song is counted to the second; what was typed by hand comes in whole minutes.
+  const amount = Math.min(36000, Math.max(0, Math.round(seconds ?? (Math.round(minutes) || 0) * 60) || 0));
   if (!amount || !KINDS.includes(kind)) throw new Error('Choose what you did and for how long.');
   const all = await watch();
   const totals = await days();
   const key = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  (all[date] ||= {})[key] = { seconds: amount, first: Date.now(), last: Date.now(), at: 0, title: short(title, 100), channel: '', manual: { kind } };
+  (all[date] ||= {})[key] = { seconds: amount, first: Date.now(), last: Date.now(), at: 0, title: short(title, 100), channel: '', manual: manualOf({ kind, url, poster }) };
   const total = (totals[date] ||= {});
   total.watched = (total.watched || 0) + amount;
   await chrome.storage.local.set({ watch: all, days: totals });

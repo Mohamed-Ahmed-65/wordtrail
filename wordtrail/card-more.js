@@ -84,7 +84,7 @@ export function trailStops(env, info, limit, { heading, stack, icons }) {
       p.ctx.arc(x, middle, across / 2, 0, Math.PI * 2);
       p.ctx.clip();
       p.image(images.get(item.id), end ? inner - across : 0, y, across, across, 0, c.soft, item.how ? '' : title[0], c.accent);
-      if (item.how) p.icon(icons[item.how], centre(i), middle, across * 0.44, c.accent);
+      if (item.how && !images.get(item.id)) p.icon(icons[item.how], centre(i), middle, across * 0.44, c.accent);
       p.ctx.restore();
       p.ctx.strokeStyle = c.accent;
       p.ctx.lineWidth = fixed ? 5 : 7;

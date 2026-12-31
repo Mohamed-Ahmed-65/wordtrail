@@ -48,7 +48,7 @@ function watchedOf(videos) {
       show.seconds += video.seconds;
       show.episodes.push(media);
     } else if (video.manual) {
-      list.push({ id: `w:${video.id}`, kind: 'study', how: video.manual.kind, title: video.title, channel: '', seconds: video.seconds, picture: null });
+      list.push({ id: `w:${video.id}`, kind: 'study', how: video.manual.kind, title: video.title, channel: '', seconds: video.seconds, picture: video.manual.poster ? { id: video.id, poster: video.manual.poster } : null });
     } else {
       list.push({ id: `w:${video.id}`, kind: media ? 'film' : 'video', title: video.title, channel: video.channel || '', seconds: video.seconds, picture: { id: video.id, ...(media ? { poster: media.poster } : {}) } });
     }

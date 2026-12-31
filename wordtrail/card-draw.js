@@ -466,7 +466,7 @@ function watched(env, info, limit) {
   const title = (item) => item.title || (item.how ? t(`at_${item.how}`) : t('videoUntitled'));
   const blocks = []; // { height, draw(y) }
   const min = (item) => t('minShort', { n: item.minutes });
-  const sign = (item, from, y, width, height) => { if (item.how) p.icon(KIND_ICONS[item.how], from + width / 2, y + height / 2, height * 0.46, c.accent); };
+  const sign = (item, from, y, width, height) => { if (item.how && !images.get(item.id)) p.icon(KIND_ICONS[item.how], from + width / 2, y + height / 2, height * 0.46, c.accent); };
   const initial = (item) => (item.how ? '' : title(item)[0]);
 
   if (posters.length === 1 && info.watched.filter((item) => !wide(item)).length === 1) {

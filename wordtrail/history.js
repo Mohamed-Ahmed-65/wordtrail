@@ -191,11 +191,13 @@ const rise = (node, i) => {
 
 function videoItem(video, day, i) {
   const words = day.saved.filter((w) => !w.chunk && videoOf(w) === video.id);
-  const url = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}${video.at > 5 ? `&t=${video.at}s` : ''}`;
+  const url = video.manual?.url || `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}${video.at > 5 ? `&t=${video.at}s` : ''}`;
+  // What was added by hand with no address has no page to open.
+  const still = video.manual && !video.manual.url;
   const link = (className, ...content) => el('a', { className, href: url, target: '_blank', rel: 'noopener' }, ...content);
   const share = el('i');
   share.style.width = `${Math.max(3, Math.round((100 * video.seconds) / Math.max(1, day.seconds)))}%`;
-  const image = video.manual ? WT.icon(KIND_ICONS[video.manual.kind] || 'plus') : video.media ? poster(video.media.poster) : thumbnail(video.id);
+  const image = video.manual?.poster ? poster(video.manual.poster) : video.manual ? WT.icon(KIND_ICONS[video.manual.kind] || 'plus') : video.media ? poster(video.media.poster) : thumbnail(video.id);
   const minutes = el('span', { textContent: t('minShort', { n: minutesOf(video.seconds) }) });
   const title = video.title || (video.manual ? kindName(video.manual.kind) : t('videoUntitled'));
   const label = () => el('span', { dir: 'auto', textContent: title });
@@ -211,13 +213,13 @@ function videoItem(video, day, i) {
   }, { className: 'ib forget' });
   return rise(el('li', {},
     // A film or an episode has a poster, and what was added by hand has its kind: neither has a page to open.
-    video.manual
+    still
       ? el('span', { className: 'thumb kind' }, image, minutes)
       : video.media
         ? el('span', { className: 'thumb poster' }, image, minutes)
-        : link('thumb', image, minutes),
+        : link(video.manual ? (video.manual.poster ? 'thumb cover' : 'thumb kind') : 'thumb', image, minutes),
     el('div', { className: 'about' },
-      video.manual
+      still
         ? el('span', { className: 'name' }, label())
         : video.media
           ? el('a', { className: 'name', href: '#screen' }, label())
