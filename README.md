@@ -146,9 +146,9 @@ Series work without a key (TVmaze). For films you need a free key from [TMDB](ht
 
 ## Updating
 
-**Windows:** double-click **`update.cmd`** inside the `wordtrail` folder, then open the extension, click **Reload the extension** and refresh YouTube.
+**Windows** (version 1.18.0 or later): double-click **`update.cmd`** inside the `wordtrail` folder, then open the extension, click **Reload the extension** and refresh YouTube.
 
-**Other systems:** download the ZIP from the [latest release](https://github.com/Mohamed-Ahmed-65/wordtrail/releases/latest), copy the contents of its `wordtrail` folder **over your existing folder**, and click ↻ on `chrome://extensions`.
+**Other systems, or updating from 1.17.0 or earlier:** download the ZIP from the [latest release](https://github.com/Mohamed-Ahmed-65/wordtrail/releases/latest), copy the contents of its `wordtrail` folder **over your existing folder**, and click ↻ on `chrome://extensions`.
 
 WordTrail tells you when a new release is out; you can turn that off in **Settings**.
 
