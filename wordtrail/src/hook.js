@@ -39,7 +39,8 @@
       title: info?.videoDetails?.title || '',
       channel: info?.videoDetails?.author || '',
       tracks: (info?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [])
-        .map((t) => ({ lang: t.languageCode, kind: t.kind || '' }))
+        // YouTube answers with an empty file when a track that has a name is asked for without it.
+        .map((t) => ({ lang: t.languageCode, kind: t.kind || '', name: new URL(t.baseUrl || '', location.origin).searchParams.get('name') || '' }))
     });
     if (last) post(last);
   });

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { cpSync, readFileSync, writeFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -22,8 +22,8 @@ const PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#fff;display
 <script>
 const rate=8000,n=rate*60,b=new ArrayBuffer(44+n),v=new DataView(b),t=(o,x)=>[...x].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));t(0,"RIFF");v.setUint32(4,36+n,true);t(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate,true);v.setUint16(32,1,true);v.setUint16(34,8,true);t(36,"data");v.setUint32(40,n,true);new Uint8Array(b,44).forEach((_,i,u)=>{const s=i/rate;u[i]=128+50*Math.sin(2*Math.PI*(300*s+25*s*s))});
 document.querySelector("video").src=URL.createObjectURL(new Blob([b],{type:"audio/wav"}));
-document.querySelector("#movie_player").getPlayerResponse=()=>({videoDetails:{videoId:new URLSearchParams(location.search).get("v"),title:"How a small bakery starts its day, before the whole town wakes up",author:"Slow English"},captions:{playerCaptionsTracklistRenderer:{captionTracks:new URLSearchParams(location.search).get("v")==="arabic"?[{languageCode:"ar"}]:[{languageCode:"ar"},{languageCode:"en"},{languageCode:"en",kind:"asr"}]}}});
-const cc=document.querySelector(".ytp-subtitles-button");cc.onclick=()=>{const on=cc.getAttribute("aria-pressed")!=="true";cc.setAttribute("aria-pressed",on);if(on){const x=new XMLHttpRequest();x.open("GET","/api/timedtext?v=abc&lang=en&fmt=json3");x.send();}};
+document.querySelector("#movie_player").getPlayerResponse=()=>({videoDetails:{videoId:new URLSearchParams(location.search).get("v"),title:new URLSearchParams(location.search).get("v")==="recitation"||new URLSearchParams(location.search).get("v")==="dubbed"?"Surah Ghafir سورة غافر":"How a small bakery starts its day, before the whole town wakes up",author:"Slow English"},captions:{playerCaptionsTracklistRenderer:{captionTracks:new URLSearchParams(location.search).get("v")==="recitation"?[{languageCode:"en"}]:new URLSearchParams(location.search).get("v")==="dubbed"?[{languageCode:"en",kind:"asr"},{languageCode:"ar",kind:"asr"}]:new URLSearchParams(location.search).get("v")==="arabic"?[{languageCode:"ar"}]:[{languageCode:"ar",baseUrl:"/api/timedtext?lang=ar&name=Arabic"},{languageCode:"en"},{languageCode:"en",kind:"asr"}]}}});
+window.addEventListener("keyup",e=>{if(e.code==="Space")window.ytSpace=(window.ytSpace||0)+1});const cc=document.querySelector(".ytp-subtitles-button");cc.onclick=()=>{const on=cc.getAttribute("aria-pressed")!=="true";cc.setAttribute("aria-pressed",on);if(on){const x=new XMLHttpRequest();x.open("GET","/api/timedtext?v=abc&lang=en&fmt=json3");x.send();}};
 </script>`;
 const AUTO = JSON.stringify({ events: EN.map(([at, text]) => ({ tStartMs: at * 1000, dDurationMs: 3500, segs: text.replace(/\./g, '').toLowerCase().split(' ').map((w, i) => ({ utf8: (i ? ' ' : '') + w, tOffsetMs: i * 500 })) })) });
 const requests = [];
@@ -47,6 +47,15 @@ const server = createServer((req, res) => {
       res.setHeader('content-type', 'image/png'); res.setHeader('access-control-allow-origin', '*');
       return res.end(png(640, 360, colours[url.pathname.length % 4]));
     }
+    if (url.pathname.startsWith('/dict/')) {
+      const word = decodeURIComponent(url.pathname.split('/').pop());
+      res.setHeader('content-type', 'application/json'); res.setHeader('access-control-allow-origin', '*');
+      return res.end(JSON.stringify({ word, entries: [{ language: { code: 'en' }, partOfSpeech: 'noun', pronunciations: [{ type: 'ipa', text: '/test/' }], forms: [{ word: `${word}s`, tags: ['plural'] }], senses: [`What ${word} means.`, `Another use of ${word}.`, `A rare use of ${word}.`].map((definition) => ({ definition, examples: [`A ${word} here.`], synonyms: [], antonyms: [] })) }] }));
+    }
+    if (url.pathname === '/release') {
+      res.setHeader('content-type', 'application/json'); res.setHeader('access-control-allow-origin', '*');
+      return res.end(JSON.stringify({ tag_name: 'v0.0.1' }));
+    }
     if (url.pathname === '/wiki-api') {
       const word = url.searchParams.get('titles');
       res.setHeader('content-type', 'application/json'); res.setHeader('access-control-allow-origin', '*');
@@ -61,6 +70,7 @@ const server = createServer((req, res) => {
     if (url.pathname === '/api/timedtext') {
       requests.push(url.search);
       res.setHeader('content-type', 'application/json; charset=utf-8');
+      if (url.searchParams.get('lang') === 'ar' && url.searchParams.get('v') === 'abc' && url.searchParams.get('name') !== 'Arabic') return res.end('');
       if (url.searchParams.get('kind') === 'asr') return res.end(AUTO);
       return res.end(url.searchParams.get('lang') === 'ar' || url.searchParams.get('tlang') ? track(AR) : track(EN.map((e) => e[1])));
     }
@@ -104,6 +114,21 @@ const manifest = JSON.parse(readFileSync(join(ext, 'manifest.json')));
 manifest.host_permissions.push('http://127.0.0.1/*'); // test copy only
 for (const c of manifest.content_scripts) c.matches.push('http://127.0.0.1/*');
 manifest.web_accessible_resources[0].matches.push('http://127.0.0.1/*');
+// A stand-in microphone for the test copy: a tone made inside the page. The real one is never opened, and
+// Chrome's own fake device is not used because it delays the video's sound and upsets the timing checks.
+writeFileSync(join(ext, 'src/test-mic.js'), `navigator.mediaDevices.getUserMedia = async () => {
+  const context = new AudioContext();
+  const out = context.createMediaStreamDestination();
+  const tone = context.createOscillator();
+  const level = context.createGain();
+  level.gain.value = 0.3;
+  tone.connect(level).connect(out);
+  tone.start();
+  setInterval(() => { level.gain.value = document.documentElement.dataset.wtQuiet ? 0 : 0.3; }, 40);
+  await context.resume();
+  return out.stream;
+};`);
+for (const c of manifest.content_scripts) if (c.js.includes('src/shadow.js')) c.js.unshift('src/test-mic.js');
 writeFileSync(join(ext, 'manifest.json'), JSON.stringify(manifest));
 // the test page is not on youtube.com, so let it hear about changes too
 writeFileSync(join(ext, 'background.js'), readFileSync(join(ext, 'background.js'), 'utf8').replace("url: 'https://www.youtube.com/*'", "url: ['https://www.youtube.com/*', 'http://127.0.0.1/*']"));
@@ -111,12 +136,16 @@ writeFileSync(join(ext, 'background.js'), readFileSync(join(ext, 'background.js'
 writeFileSync(join(ext, 'history.js'), readFileSync(join(ext, 'history.js'), 'utf8').replace("'https://i.ytimg.com/vi/'", `'${origin}/thumb/'`));
 writeFileSync(join(ext, 'media.js'), readFileSync(join(ext, 'media.js'), 'utf8').replace("'https://api.themoviedb.org/3'", `'${origin}/tmdb'`).replace("'https://image.tmdb.org/t/p/'", `'${origin}/thumb/'`).replace("'https://api.tvmaze.com'", `'${origin}/maze'`));
 writeFileSync(join(ext, 'words.js'), readFileSync(join(ext, 'words.js'), 'utf8').replace("'https://image.tmdb.org/'", `'${origin}/thumb/'`));
+writeFileSync(join(ext, 'dictionary.js'), readFileSync(join(ext, 'dictionary.js'), 'utf8').replace("'https://freedictionaryapi.com/api/v1/entries/en/'", `'${origin}/dict/'`).replace("'https://api.dictionaryapi.dev/api/v2/entries/en/'", `'${origin}/dict2/'`));
+writeFileSync(join(ext, 'update.js'), readFileSync(join(ext, 'update.js'), 'utf8').replace('`https://api.github.com/repos/${REPO}/releases/latest`', `'${origin}/release'`));
 // Branded Chrome no longer loads unpacked extensions from the command line: use Chromium (`npx playwright install chromium`).
 writeFileSync(join(ext, 'pronounce.js'), readFileSync(join(ext, 'pronounce.js'), 'utf8').replace("'https://en.wiktionary.org/w/api.php'", `'${origin}/wiki-api'`).replace("'https://upload.wikimedia.org/'", `'${origin}/wiki-file/'`));
 const chromeExe = process.env.CHROMIUM_PATH || join(process.env.LOCALAPPDATA, 'ms-playwright/chromium-1234/chrome-win64/chrome.exe');
 const profile = join(work, 'profile');
+// Tests run in silence. The computer's own voice is not muted by the flag below, so the copy under test speaks at volume 0.
+writeFileSync(join(ext, 'src/ui.js'), readFileSync(join(ext, 'src/ui.js'), 'utf8').replace('speechSynthesis.speak(utterance);', 'utterance.volume = 0; speechSynthesis.speak(utterance);'));
 const browser = spawn(chromeExe, ['--headless=new', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-  `--load-extension=${ext}`, '--window-size=1320,900', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
+  `--load-extension=${ext}`, '--window-size=1320,900', '--autoplay-policy=no-user-gesture-required', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
 
 let socket, next = 1;
 const waiting = new Map(), errors = [];
@@ -211,6 +240,8 @@ try {
     [...p.closest('section').querySelectorAll('button')].at(-1).click(); })()`);
   await until('ai test', () => app.run(`document.body.textContent.includes('إجابة تجريبية')`));
   ok('settings save and test with a stand-in AI', true);
+  // the tours stay out of the way until their own turn, at the end
+  await app.run(`chrome.storage.local.set({ found: { tourApp: 1, tourVideo: 1 } })`);
 
   const page = await open(origin + '/watch?v=abc');
   await page.front();
@@ -318,12 +349,15 @@ try {
   await page.run(`${word('bakery')}.click()`);
   await page.run(`${O}.querySelector('.card .meaning .btn.primary').click()`);
   await until('meaning', () => page.run(`${O}.querySelector('.card .big')?.textContent === 'a shop that makes bread'`));
+  await sleep(900);
+  ok('what the AI adds opens on a page beside the card, not under it', await page.run(`(() => { const c = ${O}.querySelector('.card').getBoundingClientRect(); const a = ${O}.querySelector('.aipage'); const r = a.getBoundingClientRect(); return !a.hidden && r.left >= c.right && !!a.querySelector('.ai-text') && !${O}.querySelector('.card .meaning > .field:not(details)') && !${O}.querySelector('.card .extra').textContent; })()`));
+  await page.shot('card-ai.png');
   ok('the meaning is in English, with no Arabic on screen', await page.run(`!/[\\u0600-\\u06FF]/.test(${O}.querySelector('.card .meaning').textContent)`));
-  ok('the card itself speaks English', await page.run(`${O}.querySelector('.card').textContent.includes('Similar words') && ${O}.querySelector('.card').textContent.includes('Show in Arabic')`));
+  ok('the card itself speaks English', await page.run(`${O}.querySelector('.aipage').textContent.includes('Similar words') && ${O}.querySelector('.card').textContent.includes('Show in Arabic')`));
   await cdp('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
   const clipboard = () => page.run(`navigator.clipboard.readText()`);
   await page.front();
-  await page.run(`${O}.querySelector('.card .actions .ask').click()`);
+  await page.run(`${O}.querySelector('.card .more .ask').click()`);
   await until('copied', async () => (await clipboard()).includes('"bakery"'));
   const copied = await clipboard();
   ok('Copy for Claude on a word takes the word, its sentence, the lines around it and the level', /Context[^\n]*\n[\s\S]*^> .*bakery/m.test(copied) && /My level is (A1|A2|B1|B2) and my goal is/.test(copied) && copied.includes('easy English'));
@@ -344,10 +378,27 @@ try {
   await until('counter', () => page.run(`${B}.querySelector('b').textContent === '1'`));
   await until('learning colour', () => page.run(`${O}.querySelector('.en .w[data-word="bakery"]').dataset.mark === 'learning'`));
   ok('saved word is marked and counted on the button', true);
+  // a note of one's own, right there
+  await until('the note box on the card', () => page.run(`Boolean(${O}.querySelector('.card .noting textarea')) && !${O}.querySelector('.card .noting').hidden`));
+  await page.run(`(() => { const i = ${O}.querySelector('.card .noting textarea'); i.focus(); i.value = 'where the bread comes from'; i.dispatchEvent(new Event('input')); })()`);
+  await page.key('Enter', 'Enter');
+  const memoOf = (word) => app.run(`chrome.storage.local.get('words').then((d) => d.words.find((w) => w.word === ${JSON.stringify(word)})?.memo || '')`);
+  await until('the note kept', async () => (await memoOf('bakery')) === 'where the bread comes from');
+  await sleep(400);
+  ok('a note can be written as the word is saved, and stays in its box', await page.run(`${O}.querySelector('.card .noting textarea').value === 'where the bread comes from'`));
+  await page.shot('note-card.png');
   await until('dots', () => page.run(`document.querySelectorAll('.wt-dots i').length === 1`));
   ok('your saved word gets a dot on the progress bar', true);
   await until('taping', () => page.run(`!${O}.querySelector('.taping').hidden`));
   ok('saving records the sentence from the video, and says so', true);
+  await page.run(`[...${O}.querySelectorAll('.card .more .tool')].find((b) => b.textContent.includes('Grammar')).click()`);
+  await until('grammar on the page', () => page.run(`${O}.querySelectorAll('.aipage .ai-turn .ai-text').length === 2`));
+  ok('the next question joins the same page', await page.run(`${O}.querySelector('.card .extra').textContent === '' && ${O}.querySelector('.aipage .ai-about').textContent.includes('bakery')`));
+  await sleep(300);
+  await page.shot('card-ai-grammar.png');
+  await page.key('Escape', 'Escape');
+  await until('AI page closed', () => page.run(`${O}.querySelector('.aipage').hidden`));
+  ok('Escape puts the page away first, and the card stays', await page.run(`!${O}.querySelector('.card').hidden`));
   await page.key('Escape', 'Escape');
   await until('card closed', () => page.run(`${O}.querySelector('.card').hidden`));
   const stored = (word) => app.run(`chrome.storage.local.get('audio:${word}').then((d) => { const a = d['audio:${word}']; return a ? { size: a.audio.length, from: a.from, to: a.to, type: a.audio.slice(0, 22) } : null })`);
@@ -383,9 +434,27 @@ try {
   ok('continue plays on', await video('return !v.paused'));
 
   await video('v.pause();');
-  await pref('اتحدّى');
+  await until('the button on the video', () => page.run(`!!${O}.querySelector('.ear:not([hidden])')`));
+  await page.shot('game-button.png');
+  await page.run(`${O}.querySelector('.ear').click()`);
+  await until('game setup', () => page.run(`!!${O}.querySelector('.game-panel:not([hidden]) .game-start')`));
+  ok('the button on the video opens the game, asking how to play first', await video('return v.paused'));
+  ok('the button goes while the game is on', await until('button gone', () => page.run(`${O}.querySelector('.ear').hidden`)));
+  await sleep(450);
+  await page.shot('game-setup.png');
+  await page.run(`${O}.querySelector('.game-start').click()`);
+  await sleep(300); // starting the game moves the video itself first
   await video('v.currentTime = 9.2; await v.play();');
   await until('gap', () => page.run(`!!${O}.querySelector('.w.gap') && ${O}.querySelectorAll('.pick').length === 3`));
+  // on the way to the choices the pointer crosses the words of the line: nothing may mark them or stop the video
+  const crossing = await page.run(`(() => { const r = ${O}.querySelector('.en .w:not(.gap)').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  await page.hover([crossing[0] - 3, crossing[1]]);
+  await page.hover(crossing);
+  await sleep(250);
+  ok('in the game, passing over a word neither stops the video nor marks it', await video('return !v.paused') && await page.run(`getComputedStyle(${O}.querySelector('.en .w:not(.gap)')).pointerEvents === 'none' && !${O}.querySelector('.en .ck, .en .w.hard, .en .w u')`));
+  await video('v.pause(); await v.play();');
+  await sleep(200);
+  ok('pausing and playing again keeps the choices on screen', await page.run(`${O}.querySelectorAll('.pick').length === 3`));
   await until('held for the answer', () => video('return v.paused && v.currentTime > 12')).catch(async (e) => {
     console.log(await video('return [v.currentTime, v.paused, v.ended, v.playbackRate]'), await page.run(`[${O}.querySelector('.en').textContent, ${O}.querySelectorAll('.pick').length, !!${O}.querySelector('.w.gap'), ${O}.querySelector('.loop').hidden]`));
     throw e;
@@ -397,8 +466,23 @@ try {
   ok('a wrong pick is ruled out', await page.run(`${O}.querySelectorAll('.pick:disabled').length === 1`));
   await page.run(`{ const g = ${O}.querySelector('.w.gap'); [...${O}.querySelectorAll('.pick')].find((x) => x.textContent === g.dataset.word).click() }`);
   ok('the right word fills the gap and playback goes on', await until('won', () => page.run(`!!${O}.querySelector('.w.won') && !document.querySelector('video').paused`)));
+  ok('then the Arabic comes up under it', await page.run(`!${O}.querySelector('.tr').hidden && /[\\u0600-\\u06FF]/.test(${O}.querySelector('.tr').textContent)`));
+  await sleep(400);
+  await page.shot('game-won.png');
+  await until('on to the next sentence by itself', () => video('return !v.paused && v.currentTime > 13'));
+  await until('the next question', () => page.run(`!!${O}.querySelector('.w.gap') && ${O}.querySelectorAll('.pick').length === 3`));
+  await page.front();
+  await page.run(`window.ytSpace = 0; { const g = ${O}.querySelector('.w.gap'); [...${O}.querySelectorAll('.pick')].find((x) => x.textContent === g.dataset.word).click() }`);
+  await page.key('Space', ' ');
+  await sleep(200);
+  ok('Space after an answer goes on, and YouTube never sees the key', await video('return !v.paused') && await page.run(`window.ytSpace === 0 && !${O}.querySelector('.w.won')`));
+  await until('past the end of that sentence without stopping', () => video('return !v.paused && v.currentTime > 16.8'));
+  ok('a sentence passed on before it ended does not stop at its end', true);
+  await video('v.pause(); v.currentTime = 9.2; await v.play();');
+  ok('going back to a sentence asks about it again', await until('asked again', () => page.run(`!!${O}.querySelector('.w.gap') && ${O}.querySelectorAll('.pick').length === 3`)));
   await video('v.pause();');
   await pref('تفرّج');
+  ok('and comes back after it', await until('button back', () => page.run(`!${O}.querySelector('.ear').hidden`)));
 
   // the column beside the video
   const column = () => page.run(`!!document.querySelector('#secondary-inner > #wordtrail-panel')`);
@@ -555,6 +639,27 @@ try {
   await app.run(`location.hash = '#words'`);
   await until('word page', () => app.run(`document.querySelectorAll('.wordlist li').length === 3`));
   ok('saved words listed', true);
+  ok('saved words sit in groups by level', await app.run(`document.querySelectorAll('.wl-group').length >= 1 && !!document.querySelector('.wordlist .lv')`));
+  await app.run(`document.querySelector('.wl-tabs [data-level="latest"]').click()`);
+  ok('Latest lists them newest first, under the day they were saved', await until('latest', () => app.run(`chrome.storage.local.get('words').then(({ words }) => { const newest = [...words].sort((a, b) => b.created - a.created).map((w) => w.word); const shown = [...document.querySelectorAll('.wordlist li')].map((li) => li.dataset.word); return shown.join() === newest.join() && document.querySelector('.wl-group summary span').textContent === (document.documentElement.lang === 'ar' ? 'النهارده' : 'Today'); })`)));
+  ok('words stand side by side as tiles, not one to a line', await app.run(`(() => { const [a, b] = document.querySelectorAll('.wordlist li'); return a.offsetTop === b.offsetTop && a.offsetLeft !== b.offsetLeft && Boolean(document.querySelector('.wl-legend i.new')); })()`));
+  await app.shot('mywords-latest.png');
+  await app.run(`document.querySelector('.wl-tabs [data-level="all"]').click()`);
+  await until('all again', () => app.run(`document.querySelectorAll('.wordlist li').length === 3`));
+  await app.run(`document.querySelector('.wordlist li .wl-open').click()`);
+  await until('the word beside the list', () => app.run(`!!document.querySelector('.wl-side.open .dict-senses')`));
+  ok('a pressed word is explained beside the list, from the dictionary, without AI', await app.run(`document.querySelector('.wl-side .dict-senses').textContent.includes('means')`));
+  ok('with nothing empty written out', await app.run(`!/\\bnull\\b|\\bundefined\\b/.test(document.querySelector('.wl').textContent)`));
+  ok('a long entry shows two meanings and keeps the rest folded', await app.run(`(() => { const d = document.querySelector('.wl-side'); return d.querySelector('.dict-senses').children.length === 2 && !d.querySelector('.dict-more').open && d.querySelector('.dict-more li').textContent.includes('rare'); })()`));
+  ok('and its Arabic waits behind a blur', await app.run(`(() => { const v = document.querySelector('.wl .veil:not(.open)'); if (!v) return false; v.click(); return v.classList.contains('open'); })()`));
+  await sleep(300);
+  await app.shot('mywords-groups.png');
+  await app.run(`document.querySelector('.files-open').click()`);
+  await sleep(300);
+  await app.shot('files.png');
+  ok('export and backup wait behind one button', await app.run(`document.querySelector('.files').matches(':popover-open') && document.querySelectorAll('.files .btn').length === 4`));
+  await app.run(`document.querySelector('.files').hidePopover()`);
+  await app.run(`document.querySelector('.wl-side header .ib:last-child').click()`);
   // what you are doing on this page survives a change underneath it
   await app.run(`[...document.querySelectorAll('.panel')].at(-1).querySelector('button').click()`);
   await until('quiz on the page', () => app.run(`!!document.querySelector('.question .option')`));
@@ -592,6 +697,16 @@ try {
   await app.run(`location.hash = '#settings'`);
   await until('settings again', () => app.run(`document.querySelectorAll('.panel').length === 5`));
   await app.shot('settings.png');
+  ok('settings are rows that line up, with a way to jump between parts', await app.run(`(() => { const rows = [...document.querySelectorAll('#set-video .set > input[type=checkbox]')]; const x = new Set(rows.map((i) => Math.round(i.getBoundingClientRect().left))); return rows.length === 8 && x.size === 1 && document.querySelectorAll('.jump .btn').length === 5; })()`));
+  await app.run(`[...document.querySelectorAll('#set-video .seg button')].find((b) => b.dataset.value === 'always').click()`);
+  await until('translation saved', () => app.run(`chrome.storage.local.get('prefs').then((d) => d.prefs.translation === 'always')`));
+  ok('one press changes a choice and it is kept', await app.run(`document.querySelector('#set-video .seg button[data-value="always"]').getAttribute('aria-pressed') === 'true'`));
+  await app.run(`[...document.querySelectorAll('#set-video .seg button')].find((b) => b.dataset.value === 'hover').click()`);
+  await app.run(`document.querySelectorAll('.jump .btn')[4].click()`);
+  await sleep(900);
+  ok('a jump lands on its part, under the bar', await app.run(`(() => { const r = document.querySelector('#set-data').getBoundingClientRect(); const bar = document.querySelector('.jump').getBoundingClientRect(); return r.top < innerHeight && r.bottom <= innerHeight + 2 && bar.top === 0; })()`));
+  await app.shot('settings-jump.png');
+  await app.run(`window.scrollTo(0, 0)`);
   await app.run(`location.hash = '#home'`);
   await until('home again', () => app.run(`document.querySelectorAll('.tile').length === 4`));
   await app.run(`window.scrollTo(0, document.body.scrollHeight)`);
@@ -599,6 +714,7 @@ try {
   const popup = await open(base + 'popup.html');
   await until('popup', () => popup.run(`document.querySelectorAll('.tiles div').length === 3`));
   await popup.shot('popup.png');
+  ok('the popup fits without scrolling', await popup.run(`document.body.scrollHeight <= 600`));
   ok('popup and welcome page render', true);
   // hearing a word from the video, repeating a part, and chunks
   await page.front();
@@ -658,14 +774,112 @@ try {
   ok('dragging across words repeats that phrase and opens no card', await page.run(`${O}.querySelector('.card').hidden && ${O}.querySelectorAll('.tok.sel').length === 3`));
   await sleep(400);
   await page.shot('phrase.png');
-  await page.run(`${O}.querySelector('.loop .btn').click()`);
-  await until('phrase saved', () => page.run(`${O}.querySelector('.loop .btn').disabled`));
+  await page.run(`[...${O}.querySelectorAll('.loop .btn')].find((b) => b.textContent.includes('AI')).click()`);
+  await until('the part explained', () => page.run(`!${O}.querySelector('.aipage').hidden && ${O}.querySelector('.aipage .ai-log').textContent.includes('تجريبية')`));
+  ok('a selected part can be explained by AI', true);
+  await sleep(200);
+  await page.shot('phrase-ai.png');
+  // shadowing the repeated part: listen, say it with the words, say it without them
+  const shadow = `${O}.querySelector('.shadow')`;
+  const main = () => page.key('Space', ' ');
+  const stepIs = (i) => page.run(`[...${shadow}.querySelectorAll('.shadow-steps li')].findIndex((li) => li.classList.contains('now')) === ${i}`);
+  await page.run(`${O}.querySelector('.loop .shadow-open').click()`);
+  await until('the shadowing panel', () => page.run(`!${shadow}.hidden`));
+  ok('shadowing opens on the repeated part, with the subtitles put away', await page.run(`${shadow}.querySelector('.shadow-text').textContent.trim() === 'queue outside before' && getComputedStyle(${O}.querySelector('.dock')).display === 'none' && ${O}.querySelector('.loop').hidden`));
+  await sleep(350);
+  await page.shot('shadow.png');
+  const phase = () => page.run(`${shadow}.dataset.phase`);
+  const hush = (on) => page.run(`document.documentElement.dataset.wtQuiet = '${on ? '1' : ''}'`);
+  await main();
+  await until('heard once', () => stepIs(1));
+  ok('Space plays the part once, then says what comes next', await video('return v.paused') && await phase() === 'ready');
+  await hush(true);
+  await main();
+  await until('the speaker first', async () => (await phase()) === 'playing');
+  await main(); // pressing early must not throw the turn away
+  await until('my turn', async () => (await phase()) === 'recording');
+  ok('the speaker says it, then the screen says it is your turn', await page.run(`!!${shadow}.querySelector('.turn.you .meter') && !${shadow}.querySelector('.shadow-main').disabled`));
+  await page.shot('shadow-turn.png');
+  await sleep(3000);
+  ok('the recording waits for you to begin', await phase() === 'recording');
+  await hush(false);
+  await until('heard', () => page.run(`!!${shadow}.querySelector('.turn.hearing')`));
+  await sleep(700);
+  await hush(true);
+  await until('a take to compare', async () => (await phase()) === 'review');
+  ok('and ends by itself once you go quiet', true);
+  await hush(false);
+  ok('what was said is recorded and set beside the speaker', await page.run(`${shadow}.querySelectorAll('.take').length === 2 && ${shadow}.querySelectorAll('.take.them .wave i').length > 10 && !!${shadow}.querySelector('.shadow-verdict').textContent`));
+  await sleep(300);
+  await page.shot('shadow-compare.png');
+  await main();
+  await until('the blind step', () => stepIs(2));
+  ok('the third step hides the words, and offers to show them', await page.run(`${shadow}.querySelector('.shadow-text').classList.contains('hide') && getComputedStyle(${shadow}.querySelector('.reveal')).filter === 'none'`));
+  await sleep(300);
+  await page.shot('shadow-blind.png');
+  await main();
+  await until('my blind turn', async () => (await phase()) === 'recording');
+  await sleep(600);
+  await main(); // "done"
+  await until('the blind take', () => page.run(`!!${shadow}.querySelector('.take.you .wave i')`));
+  await main();
+  await until('finished', () => page.run(`${shadow}.querySelectorAll('.shadow-steps li.past').length === 3`));
+  await page.key('Escape', 'Escape');
+  await until('shadowing closed', () => page.run(`${shadow}.hidden`));
+  ok('Escape ends it and the subtitles come back', await page.run(`getComputedStyle(${O}.querySelector('.dock')).display !== 'none'`));
+  // from the button on the sentence, with the video running: it stops there and stays
+  await video('v.currentTime = 9.6; await v.play();');
+  await until('the sentence up', () => page.run(`${O}.querySelector('.en').textContent.includes('queue')`));
+  await page.hover(await middle(`${O}.querySelector('.en')`));
+  await sleep(300);
+  await page.mouse([await middle(`${O}.querySelector('.tools .ib:nth-child(4)')`)]);
+  await until('shadowing from the sentence', () => page.run(`!${shadow}.hidden`));
+  await page.hover([700, 700]); // the pointer goes elsewhere
+  await sleep(1200);
+  ok('the video waits at the start of that sentence', await video('return v.paused && v.currentTime > 8.5 && v.currentTime < 9.4'));
+  await video('v.play().catch(() => {});');
+  await sleep(500);
+  ok('and does not run on while you practise', await video('return v.paused && v.currentTime < 10'));
+  await page.key('Escape', 'Escape');
+  await until('shadowing closed again', () => page.run(`${shadow}.hidden`));
+  ok('closing it goes on watching', await until('playing again', () => video('return !v.paused')));
+  await video('v.pause();');
+  await page.mouse([from, [(from[0] + to[0]) / 2, from[1]], to]);
+  await until('phrase loop again', () => page.run(`!${O}.querySelector('.loop').hidden`));
+  await page.run(`${O}.querySelector('.loop .btn.glass:not(.shadow-open)').click()`);
+  await until('phrase saved', () => page.run(`${O}.querySelector('.loop .btn.glass:not(.shadow-open)').disabled`));
+  // (shadowing put the AI page away; ask again to see how Escape layers)
+  await page.run(`[...${O}.querySelectorAll('.loop .btn')].find((b) => b.textContent.includes('AI')).click()`);
+  await until('the part AI page again', () => page.run(`!${O}.querySelector('.aipage').hidden`));
+  await page.key('Escape', 'Escape');
+  await until('the part AI page closed', () => page.run(`${O}.querySelector('.aipage').hidden`));
+  ok('Escape puts the AI page away first, and the repeat goes on', await page.run(`!${O}.querySelector('.loop').hidden`));
   await page.key('Escape', 'Escape');
   ok('Escape stops the repeat', await page.run(`${O}.querySelector('.loop').hidden`));
   await video('v.pause();');
   await page.key('KeyB', 'b');
   await until('sentence saved', () => page.run(`${O}.querySelector('.tools .ib:nth-child(3)').classList.contains('on')`));
   ok('B saves the whole sentence', true);
+  // saved from outside the card: a small box offers the note, and holds the video while it is written in
+  const jot = `${O}.querySelector('.jot')`;
+  await until('the note offered', () => page.run(`!${jot}.hidden && Boolean(${jot}.querySelector('textarea'))`));
+  await video('await v.play();');
+  await page.run(`${jot}.querySelector('textarea').focus()`);
+  ok('writing a note holds the video', await video('return v.paused'));
+  await page.run(`(() => { const i = ${jot}.querySelector('textarea'); i.value = 'early in the morning '; i.dispatchEvent(new Event('input')); i.setSelectionRange(i.value.length, i.value.length); })()`);
+  await page.key('KeyB', 'b');
+  ok('letters typed in a note are not taken for shortcuts', await page.run(`${jot}.querySelector('textarea').value === 'early in the morning b'`));
+  await sleep(300);
+  await page.shot('note-jot.png');
+  await page.key('Enter', 'Enter');
+  await until('the note box gone', () => page.run(`${jot}.hidden`));
+  ok('Enter keeps the note, closes the box and the video goes on', await until('going on', () => video('return !v.paused')));
+  await video('v.pause();');
+  await page.key('KeyB', 'b');
+  await until('the note again', () => page.run(`!${jot}.hidden`));
+  ok('saving it again brings the note back, to add to', await page.run(`${jot}.querySelector('textarea').value === 'early in the morning b'`));
+  await page.key('Escape', 'Escape');
+  ok('Escape puts the note box away', await page.run(`${jot}.hidden`));
   // Part of a sentence, from the word card: the word looked up is one end, the next word pressed is the other.
   await page.run(`${word('queue')}.click()`);
   await page.run(`${O}.querySelector('.card .part-start').click()`);
@@ -801,7 +1015,7 @@ try {
   await app.run(`location.hash = '#settings'`);
   await until('settings selects', () => app.run(`!!document.querySelector('select')`));
   ok('settings dropdowns are drawn by the page', await app.run(`CSS.supports('appearance', 'base-select') && getComputedStyle(document.querySelector('select')).appearance === 'base-select'`));
-  await app.run(`document.querySelector('.panel:nth-child(3) select').showPicker()`);
+  await app.run(`document.querySelector('#set-general select').showPicker()`);
   await sleep(400);
   await app.shot('t-menu.png');
   // ---- history, habit and the day card ----
@@ -1293,6 +1507,10 @@ try {
   await until('earlier day', () => app.run(`document.querySelector('.week .chip.on')?.dataset.day === '${EARLIER}'`));
   await openAdd('.day .add-time');
   ok('adding from an earlier day starts on that day', await app.run(`document.querySelector('.add [data-date="other"]').getAttribute('aria-pressed') === 'true' && document.querySelector('.add input[type=date]').value === '${EARLIER}'`));
+  await sleep(400);
+  ok('the date box sits under the three choices, and no choice is cut off', await app.run(`(() => { const seg = document.querySelector('.add .when .seg'); const box = document.querySelector('.add .when input[type=date]').getBoundingClientRect(); return box.top >= seg.getBoundingClientRect().bottom && box.width >= seg.getBoundingClientRect().width - 2 && [...seg.children].every((b) => b.scrollWidth <= b.clientWidth); })()`));
+  await app.run(`document.querySelector('.add .when').scrollIntoView({ block: 'center' })`);
+  await app.shot('add-date.png');
   await app.key('Escape', 'Escape');
   ok('Escape closes it', await app.run(`!document.querySelector('.add')`));
 
@@ -1368,18 +1586,23 @@ try {
 
   // time on an English video counts even when its captions never arrive; a video with no English does not
   const secondsOn = (id) => app.run(`chrome.storage.local.get('watch').then((d) => d.watch?.['${TODAY}']?.['${id}']?.seconds || 0)`);
-  for (const id of ['nocaptions', 'arabic']) {
+  for (const id of ['nocaptions', 'arabic', 'recitation', 'dubbed']) {
     const other = await open(origin + '/watch?v=' + id);
     await other.front();
     await until('player ' + id, () => other.run(`!!document.querySelector('video').duration`));
     await other.run(`document.querySelector('video').play()`);
+    // the Arabic video shows its own captions on screen, as YouTube does
+    if (id === 'arabic') await other.run(`document.querySelector('#movie_player').insertAdjacentHTML('beforeend', '<div class="ytp-caption-window-container"><div class="caption-window"><span class="caption-visual-line">في التعلم الذاتي من خمس سنين هقول لك ملخص</span></div></div>')`);
     await sleep(14000);
+    if (id === 'arabic') ok('Arabic captions on the screen are not taken for English lines', await other.run(`!/[\\u0600-\\u06FF]/.test(document.querySelector('#wordtrail-overlay')?.shadowRoot.querySelector('.en')?.textContent || '')`));
     await other.run(`document.querySelector('video').pause()`);
   }
   const counted = await secondsOn('nocaptions');
   console.log('counted without captions:', counted);
   ok('an English video counts its time even when the captions never arrive', counted >= 10);
   ok('a video with no English captions is not counted', await secondsOn('arabic') === 0);
+  ok('nor is an Arabic-named one that only carries English subtitles', await secondsOn('recitation') === 0);
+  ok('nor an Arabic one that YouTube has dubbed into English', await secondsOn('dubbed') === 0);
   // two words saved one right after the other both get the sound
   await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { mode: 'watch', focus: '' } })`);
   await page.front();
@@ -1401,13 +1624,184 @@ try {
   await app.run(`location.hash = '#home'`);
   await sleep(600);
   const quiet = errors.length;
-  await app.run(`(() => { window.realDay = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format'); Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { configurable: true, get() { throw new Error('broken on purpose'); } }); location.hash = '#words'; })()`);
+  await app.run(`(() => { window.realDay = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format'); Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { configurable: true, get() { throw new Error('broken on purpose'); } }); location.hash = '#history'; })()`);
   await until('the failure is said', () => app.run(`!!document.querySelector('#main .error')`));
   await app.run(`Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', window.realDay); document.querySelector('#main .btn').click()`);
-  await until('the page after another try', () => app.run(`document.querySelectorAll('.wordlist li').length > 0`));
+  await until('the page after another try', () => app.run(`!document.querySelector('#main .error') && !!document.querySelector('#main .panel, #main section')`));
   ok('a page that fails says so and offers another try', true);
   await sleep(300);
   errors.splice(quiet);
+  // listen first: the line waits behind a blur, here and in the column, until it is pointed at
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { listenFirst: true, translation: 'always', panel: true, mode: 'watch', enabled: true } })`);
+  await page.front();
+  await video('v.playbackRate = 1; v.currentTime = 5; await v.play();');
+  await page.run(`${P}.querySelector('[role=tab]').click()`);
+  await until('the line held back', () => page.run(`!!${O}.querySelector('.en.peek') && ${P}.querySelectorAll('.lines .en.blind').length > 1`));
+  await sleep(400);
+  ok('listen first blurs the line, and its Arabic even when set to always', await page.run(`getComputedStyle(${O}.querySelector('.en')).filter.includes('blur') && ${O}.querySelector('.tr').classList.contains('peek')`));
+  ok('and the column beside it', await page.run(`getComputedStyle(${P}.querySelector('.lines .en.blind')).filter.includes('blur')`));
+  await page.shot('listen-first.png');
+  const at = await page.run(`(() => { const r = ${O}.querySelector('.en').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  await page.hover([at[0] - 8, at[1]]);
+  await page.hover(at);
+  await sleep(500);
+  ok('pointing at it shows it', await page.run(`getComputedStyle(${O}.querySelector('.en')).filter === 'none'`));
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { listenFirst: false, translation: 'hover' } })`);
+  await until('the line back', () => page.run(`!${O}.querySelector('.en.peek')`));
+  await video('v.pause();');
+
+  // typing an answer in review, and changing the card
+  await app.front();
+  const shelved = await app.run(`chrome.storage.local.get(['words', 'log'])`);
+  await app.run(`(async () => {
+    const seen = { state: 2, due: Date.now() + 9 * 86400000, stability: 9, difficulty: 5, scheduled_days: 9, elapsed_days: 0, reps: 1, lapses: 0, learning_steps: 0, last_review: Date.now() };
+    const unseen = { state: 0, due: Date.now(), stability: 0, difficulty: 0, scheduled_days: 0, elapsed_days: 0, reps: 0, lapses: 0, learning_steps: 0, last_review: null };
+    await chrome.storage.local.set({ log: [], words: [{ word: 'bread', sentence: 'We bake fresh bread here.', translation: '', url: '', time: 0, created: Date.now(), card: { meaning: 'عيش' }, cards: { meaning: seen, cloze: unseen, listening: seen } }] });
+    location.hash = '#home';
+    setTimeout(() => { location.hash = '#review'; }, 200);
+  })()`);
+  await until('a card to type into', () => app.run(`!!document.querySelector('.flashcard input.answer')`));
+  const type = (text) => app.run(`(() => { const i = document.querySelector('input.answer'); i.focus(); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); })()`);
+  await type('brad');
+  await app.shot('answer-typing.png');
+  await app.key('Enter', 'Enter');
+  await until('what was wrong', () => app.run(`!!document.querySelector('.verdict.wrong') && document.querySelectorAll('.rate').length === 4`));
+  ok('a wrong answer shows the missed letter and points at Again', await app.run(`[...document.querySelectorAll('.verdict .should .miss')].map((n) => n.textContent).join('') === 'e' && document.querySelector('.rate.suggested').classList.contains('r1')`));
+  await sleep(800);
+  await app.shot('answer-wrong.png');
+  await app.run(`document.querySelector('.card-tools button').click()`);
+  await until('the editor', () => app.run(`!!document.querySelector('.flashcard .edit-word')`));
+  await app.shot('card-editing.png');
+  await app.run(`(() => { const f = document.querySelector('.edit-word'); const set = (n, v) => { n.value = v; n.dispatchEvent(new Event('input')); }; const [meaning, memo] = f.querySelectorAll('textarea'); set(meaning, 'خبز'); set(memo, 'من المخبز'); f.requestSubmit(); })()`);
+  await until('the card changed', () => app.run(`document.querySelector('.flashcard .memo')?.textContent === 'من المخبز' && document.querySelector('.flashcard .meaning').textContent === 'خبز'`));
+  ok('the meaning and a note can be changed on the card', await app.run(`chrome.storage.local.get('words').then((d) => d.words[0].memo === 'من المخبز' && d.words[0].card.meaning === 'خبز')`));
+  await sleep(600);
+  await app.key('Space', ' ');
+  await until('graded', () => app.run(`chrome.storage.local.get('log').then((d) => d.log.length === 1 && d.log[0].rating === 1)`));
+  ok('and Space then grades it Again', true);
+  await until('the card again', () => app.run(`!!document.querySelector('.flashcard input.answer')`));
+  await type('Bread');
+  await app.key('Enter', 'Enter');
+  await until('right', () => app.run(`!!document.querySelector('.verdict.right') && document.querySelectorAll('.rate').length === 4`));
+  ok('a right answer says so and points at Good', await app.run(`document.querySelector('.rate.suggested').classList.contains('r3')`));
+  await app.shot('review-card.png');
+  // asking the AI opens a page beside the card
+  await app.run(`document.querySelector('.ai-open').click()`);
+  await until('the AI page', () => app.run(`!!document.querySelector('.ai-side')`));
+  await sleep(900);
+  ok('asking opens a page to the right of the card, about its sentence', await app.run(`(() => { const c = document.querySelector('.fcard').getBoundingClientRect(); const a = document.querySelector('.ai-side').getBoundingClientRect(); return a.left >= c.right && a.right <= innerWidth && !document.querySelector('.fcard .ai') && document.querySelector('.ai-about').textContent.includes('fresh bread'); })()`));
+  await app.run(`[...document.querySelectorAll('.ai-side .ai-chip')].find((b) => b.textContent === 'أمثلة تانية').click()`);
+  await until('an answer', () => app.run(`!!document.querySelector('.ai-side .ai-text')`));
+  await app.run(`(() => { const f = document.querySelector('.ai-side .ai-ask'); const i = f.querySelector('input'); i.value = 'why?'; i.dispatchEvent(new Event('input')); f.requestSubmit(); })()`);
+  await until('a second answer', () => app.run(`document.querySelectorAll('.ai-side .ai-text').length === 2`));
+  ok('each answer stays under its question', await app.run(`[...document.querySelectorAll('.ai-side .ai-q')].map((q) => q.textContent).join('|') === 'أمثلة تانية|why?'`));
+  await sleep(400);
+  await app.shot('ai-page.png');
+  await app.key('Escape', 'Escape');
+  await app.key('Escape', 'Escape');
+  await until('the page gone', () => app.run(`!document.querySelector('.ai-side')`));
+  await sleep(700);
+  ok('Escape puts the page away and the card goes back to the middle', await app.run(`(() => { const m = document.querySelector('#main').getBoundingClientRect(); const c = document.querySelector('.fcard').getBoundingClientRect(); return Math.abs((m.left + m.right) / 2 - (c.left + c.right) / 2) < 3 && !!document.querySelector('.fcard .ai-open') && document.querySelectorAll('.rate').length === 4; })()`));
+  await app.run(`window.confirm = () => true; document.querySelectorAll('.card-tools button')[1].click()`);
+  await until('deleted', () => app.run(`chrome.storage.local.get('words').then((d) => d.words.length === 0)`));
+  ok('a card can be deleted from the review', true);
+  await app.run(`chrome.storage.local.set(${JSON.stringify(shelved)})`);
+  await app.run(`location.hash = '#words'`);
+  await until('the words again', () => app.run(`!!document.querySelector('.wordlist li .wl-open')`));
+  await sleep(700);
+  await app.shot('mywords-tiles.png');
+  await app.run(`document.querySelector('.wordlist li .wl-open').click()`);
+  await app.run(`[...document.querySelectorAll('.wl-side .row button')].find((b) => b.textContent === 'عدّل').click()`);
+  ok('a word can be edited beside the list too', await app.run(`document.querySelectorAll('.wl-side .edit-word textarea').length === 2 && !document.querySelector('.wl-side .dict-senses')`));
+  await app.shot('word-editing.png');
+  await app.run(`document.querySelector('.edit-word textarea').focus()`);
+  await app.key('Escape', 'Escape');
+  ok('Escape gives the edit up and keeps the word open', await app.run(`!document.querySelector('.edit-word') && !!document.querySelector('.wl-side.open')`));
+
+  // ---- the "discover" list and the tour of the pages ----
+  const T = `document.querySelector('#wordtrail-tour')?.shadowRoot`;
+  const lit = (tab, node) => tab.run(`(() => { const r = ${T}.querySelector('.ring').getBoundingClientRect(); const n = ${node}.getBoundingClientRect(); return r.left <= n.left && r.top <= n.top && r.right >= n.right && r.bottom >= n.bottom; })()`);
+  const inView = (tab) => tab.run(`(() => { const r = ${T}.querySelector('.step').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`);
+  await app.front();
+  await app.run(`location.hash = '#home'`);
+  await until('discover', () => app.run(`Boolean(document.querySelector('.discover li'))`));
+  // (the run so far has tried nearly everything: forget some, to see the list as a newer learner would)
+  await app.run(`chrome.storage.local.set({ found: { tourApp: 1, tourVideo: 1, word: 1 } })`);
+  await until('three offered', () => app.run(`document.querySelectorAll('.discover li').length === 3`));
+  ok('home offers three things not tried yet', await app.run(`!document.querySelector('.discover li.done')`));
+  await app.run(`document.querySelector('.discover').scrollIntoView({ block: 'center' })`);
+  await app.shot('discover.png');
+  await app.run(`document.querySelector('.discover .dc-all').click()`);
+  await until('the whole list', () => app.run(`document.querySelectorAll('.discover li').length === 12`));
+  ok('all twelve can be seen, with what was tried ticked', await app.run(`document.querySelectorAll('.discover li.done').length >= 2 && ['word', 'save'].every((n) => document.querySelector('.discover li[data-find="' + n + '"]').classList.contains('done'))`));
+  await app.run(`window.scrollTo(0, 0); document.querySelector('.discover .dc-tour').click()`);
+  await until('the tour', () => app.run(`Boolean(${T}?.querySelector('.step'))`));
+  await app.run(`${T}.querySelector('.next').click()`);
+  await sleep(700);
+  ok('the tour lights the part of the menu it speaks of', await lit(app, `document.querySelector('nav a.go.home')`) && await inView(app));
+  await app.shot('tour-app.png');
+  let stops = 2;
+  while (await app.run(`${T}.querySelector('.skip').hidden === false`)) { await app.run(`${T}.querySelector('.next').click()`); await sleep(450); stops++; ok(`tour step ${stops} is on the screen`, await inView(app)); }
+  ok('ten stops, ending with the video', stops === 10 && await app.run(`${T}.querySelector('.extra a')?.href.includes('youtube.com')`));
+  await app.run(`${T}.querySelector('.next').click()`);
+  ok('Done closes it', await app.run(`!document.querySelector('#wordtrail-tour')`));
+  await app.run(`chrome.runtime.sendMessage({ type: 'found', key: 'tourApp', on: false })`);
+  await app.run(`location.hash = '#welcome'`);
+  await until('tour by itself', () => app.run(`Boolean(${T}?.querySelector('.step'))`));
+  await app.key('Escape', 'Escape');
+  ok('a new learner gets it by itself on the welcome page, and Escape skips it', await app.run(`!document.querySelector('#wordtrail-tour')`));
+  await until('remembered', () => app.run(`chrome.storage.local.get('found').then((d) => Boolean(d.found.tourApp))`));
+
+  // ---- Arabic videos counted before ----
+  await app.run(`chrome.storage.local.get(['watch', 'days']).then(({ watch = {}, days = {} }) => { (watch['${TODAY}'] ||= {}).oldarabic = { seconds: 300, first: 1, last: 2, at: 0, title: 'القصة الكاملة', channel: 'عبداللطيف' }; (days['${TODAY}'] ||= {}).watched = (days['${TODAY}'].watched || 0) + 300; return chrome.storage.local.set({ watch, days }); })`);
+  const secondsHeld = () => app.run(`chrome.storage.local.get('days').then((d) => d.days['${TODAY}'].watched)`);
+  const arabicSeconds = await secondsHeld();
+  await app.front();
+  await app.run(`location.hash = '#history'`);
+  await until('the old Arabic video', () => app.run(`Boolean(document.querySelector('.arabic-left .btn'))`));
+  await sleep(500);
+  await app.shot('arabic-left.png');
+  await app.run(`window.confirm = (text) => { window.asked = text; return false; }; document.querySelector('.arabic-left .btn').click()`);
+  ok('it names what it would remove, and removes nothing when told no', await app.run(`window.asked.includes('القصة الكاملة')`) && await secondsHeld() === arabicSeconds);
+  // (what is Arabic-named today: this one, and any the run left there)
+  const arabicToday = await app.run(`chrome.storage.local.get('watch').then((d) => Object.values(d.watch['${TODAY}']).filter((v) => !v.manual && !v.from && !v.media && /\\p{Script=Arabic}/u.test(v.title + ' ' + v.channel)).reduce((sum, v) => sum + v.seconds, 0))`);
+  await app.run(`window.confirm = () => true; document.querySelector('.arabic-left .btn').click()`);
+  await until('removed', () => app.run(`!document.querySelector('.arabic-left')`));
+  ok('told yes, they leave the history and their minutes with them', arabicToday >= 300 && await secondsHeld() === arabicSeconds - arabicToday && await app.run(`chrome.storage.local.get('watch').then((d) => !d.watch['${TODAY}']?.oldarabic)`));
+
+  // ---- the tour on the video ----
+  await app.run(`chrome.runtime.sendMessage({ type: 'found', key: 'tourVideo', on: false })`);
+  await app.run(`chrome.runtime.sendMessage({ type: 'setPrefs', patch: { mode: 'watch', focus: '', enabled: true } })`);
+  const visit = await open(origin + '/watch?v=abc');
+  await visit.front();
+  await until('player', () => visit.run(`!!document.querySelector('video').duration`));
+  await visit.run(`document.querySelector('video').currentTime = 9.5; document.querySelector('video').play()`);
+  await until('the offer', () => visit.run(`Boolean(${O}?.querySelector('.offer')) && !${O}.querySelector('.offer').hidden`));
+  ok('a first video offers the tour without stopping', await visit.run(`!document.querySelector('video').paused`));
+  await sleep(400);
+  ok('the offer fits its box', await visit.run(`(() => { const o = ${O}.querySelector('.offer'); const box = o.getBoundingClientRect(); return o.scrollWidth <= o.clientWidth && [...o.querySelectorAll('button')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= box.left && r.right <= box.right; }); })()`));
+  await visit.shot('tour-offer.png');
+  await visit.run(`${O}.querySelector('.offer .btn.primary').click()`);
+  await until('tour on the video', () => visit.run(`Boolean(${T}?.querySelector('.step'))`));
+  await sleep(700);
+  ok('it holds the video and lights the sentence', await visit.run(`document.querySelector('video').paused`) && await lit(visit, `${O}.querySelector('.en')`) && await inView(visit));
+  await visit.shot('tour-words.png');
+  await visit.run(`${T}.querySelector('.next').click()`);
+  await sleep(700);
+  ok('then the tools, brought out to be seen', await lit(visit, `${O}.querySelector('.tools')`) && await visit.run(`getComputedStyle(${O}.querySelector('.tools')).opacity === '1'`));
+  await visit.shot('tour-tools.png');
+  let seen = 2;
+  while (await visit.run(`${T}.querySelector('.skip').hidden === false`)) { await visit.run(`${T}.querySelector('.next').click()`); await sleep(500); seen++; ok(`video tour step ${seen} is on the screen`, await inView(visit)); await visit.shot(`tour-video-${seen}.png`); }
+  ok('the video tour goes through the button, the transcript and the keys', seen >= 5);
+  await visit.run(`${T}.querySelector('.next').click()`);
+  ok('and gives the video back', await until('going', () => visit.run(`!document.querySelector('#wordtrail-tour') && !document.querySelector('video').paused`)));
+  await visit.run(`document.querySelector('video').pause()`);
+  await visit.run(`${B}.querySelector('.wt').click()`);
+  await visit.run(`[...${O}.querySelectorAll('.menu .row')].find((b) => b.textContent === 'جولة تعريفية').click()`);
+  await until('tour again', () => visit.run(`Boolean(${T}?.querySelector('.step'))`));
+  await visit.key('KeyB', 'b');
+  await visit.key('Escape', 'Escape');
+  ok('it can be taken again from the button; the keys are its own until Escape', await visit.run(`!document.querySelector('#wordtrail-tour') && ${O}.querySelector('.jot:not(.offer)').hidden`));
   console.log('script errors and warnings:', errors.length ? errors : 'none');
 } catch (e) {
   console.log('FAILED:', e.message);
@@ -1418,4 +1812,7 @@ try {
   if (socket?.readyState === 1) await cdp('Browser.close').catch(() => {});
   await sleep(1000);
   browser.kill(); server.close(); socket?.close();
+  // The copy of the extension and the browser profile: tens of megabytes a run, which add up.
+  await sleep(1500);
+  try { rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 }); } catch (e) { console.log('left behind:', work, e.code); }
 }

@@ -8,7 +8,11 @@ globalThis.chrome = {
   runtime: { id: 'me', getURL: (p) => p, onMessage: { addListener: (f) => { listener = f; } }, onInstalled: { addListener: () => {} } },
   tabs: { query: async () => [{ id: 1 }], sendMessage: async (id, m) => sent.push(m), create: async () => {} }
 };
-globalThis.fetch = async (url, o) => ({ ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: aiReply } }] }) });
+// The AI answers every request; the dictionaries, asked when a word is saved, are out of reach here.
+globalThis.fetch = async (url) => (String(url).includes('dictionary')
+  ? { ok: false, status: 503, json: async () => ({}), text: async () => '' }
+  : { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: aiReply } }] }) });
+console.warn = () => {};
 
 // ---- sentences ----
 await load('src/subtitles.js');
@@ -91,9 +95,15 @@ assert.ok(sch.answer(old.cards.meaning, 3, 0.9, now + 5 * DAY).scheduled_days > 
 // backup and restore
 const saved = await words.backup();
 for (const k of Object.keys(store)) delete store[k];
-assert.equal(await words.restore(JSON.parse(JSON.stringify(saved))), 3);
+assert.equal((await words.restore(JSON.parse(JSON.stringify(saved)))).words, 3);
 assert.equal((await words.words()).find((w) => w.word === 'bakery').cards.meaning.state, 2);
-assert.equal(await words.restore(saved), 0); assert.equal((await words.log()).length, 2);
+assert.deepEqual(await words.restore(saved), { words: 0, updated: 0, reviews: 0, days: 0, videos: 0 }, 'twice changes nothing'); assert.equal((await words.log()).length, 2);
+// a word saved again on a fresh install still gets its progress, sentence and sound back
+for (const k of Object.keys(store)) delete store[k];
+await words.saveWord({ word: 'bakery' });
+assert.equal((await words.restore(saved)).updated, 1);
+const back = (await words.words()).find((w) => w.word === 'bakery');
+assert.deepEqual([back.cards.meaning.state, back.sentence], [2, 'She runs a bakery.']);
 await assert.rejects(words.restore({ words: [] }), /backup/);
 await words.restore({ app: 'wordtrail', words: [{ word: 'evil', url: 'javascript:alert(1)', cards: { meaning: { due: 'x' } }, card: { meaning: { a: 1 } } }], marks: { evil: 'hack' } });
 const evil = (await words.words()).find((w) => w.word === 'evil');
@@ -296,6 +306,23 @@ assert.equal(subs.study([{ text: 'A constructor.' }], {}).words.find((w) => w.wo
   assert.deepEqual(subs.addTranslation(english(), loose).map((l) => l.translation), texts);
 }
 
+// ---- the translation of automatic captions is cut in other places than our sentences ----
+{
+  const said = (at, words) => ev(at, 6000, ...words.split(' ').map((w, i) => [i ? ` ${w}` : w, i * 400]));
+  // One sentence ends and the next begins in the middle of the second chunk.
+  const auto = subs.sentences({ events: [said(0, 'we went home early today.'), said(2000, 'and it is a very good way.')] });
+  const chunked = subs.sentences({ events: [said(0, 'we went home'), said(1200, 'early today. and it'), said(2800, 'is a good way.')] });
+  assert.equal(chunked.length, 2);
+  subs.addTranslation(chunked, { events: [ev(0, 1200, 'رجعنا البيت'), ev(1200, 1600, 'بدري النهارده وهي'), ev(2800, 2000, 'طريقة كويسة')] });
+  assert.deepEqual(chunked.map((l) => l.translation), ['رجعنا البيت بدري النهارده', 'وهي طريقة كويسة']);
+}
+
+// ---- song lyrics, written between notes, are lines to learn from; sound effects are not ----
+{
+  const song = subs.sentences({ events: [ev(1000, 2000, '[Music]'), ev(3000, 2000, '♪ Look out for yourself ♪'), ev(5200, 2000, '♪ I wake up to the sounds\nof the silence ♪'), ev(8000, 900, '♪♪'), ev(9000, 900, '(Applause)')] });
+  assert.deepEqual(song.map((l) => l.text), ['Look out for yourself', 'I wake up to the sounds of the silence']);
+}
+
 // ---- written captions are shown when their words are said, not when their author put them up ----
 {
   const heard = (list) => ({ events: list.map(([word, at]) => ({ tStartMs: at * 1000, segs: [{ utf8: ` ${word}`, tOffsetMs: 1 }] })) });
@@ -331,9 +358,9 @@ assert.equal(subs.study([{ text: 'A constructor.' }], {}).words.find((w) => w.wo
   // a one-word automatic caption carries no offset, but it is a real time all the same
   const [one] = subs.sentences({ events: [ev(1000, 3000, ['so', 0], [' well', 300]), ev(5000, 1000, 'yes.'), ev(7000, 2000, ['then', 0], [' go', 200]), ev(9500, 900, ['on', 0], [' now', 100])] }).slice(1);
   assert.equal(one.ends[0] !== undefined, true);
-  // a real word is played from just before it to just after it
+  // a real word is played from just before it up to where the next one begins, and no further
   const said = subs.span(lines[1], 2);
-  assert.ok(said.start >= 14.5 && said.start <= 14.6 && said.end >= 14.98 && said.end <= 15.05, JSON.stringify(said));
+  assert.ok(said.start >= 14.5 && said.start <= 14.6 && said.end >= 14.9 && said.end <= 14.93, JSON.stringify(said));
 }
 
 // ---- a backup brings back the level and the settings, never the keys ----
@@ -354,7 +381,7 @@ wipe();
 Object.assign(store, {
   words: [{ word: 'oven', created: 1, audio: 2 }], 'audio:oven': { audio: 'data:audio/webm;base64,AAAA', from: 1, to: 2 },
   prefs: { goal: 30, lift: 0.5, slide: 0.1 }, settings: { provider: 'gemini', keys: { gemini: 'g-key', openai: 'o-key' }, models: { gemini: 'm1' }, customBase: '' },
-  screenKeys: { tmdb: 't-key' }, cache: { a: { meaning: 'x' } },
+  screenKeys: { tmdb: 't-key' }, films: { f1: { offset: 2, at: 90, seen: 5 } }, cache: { a: { meaning: 'x' } },
   said: ['oven'], 'say:oven': 'data:audio/ogg;base64,BBBB', timer: { startedAt: 1000 }
 });
 const whole = JSON.parse(JSON.stringify(await words.backupAll({ card: '{"look":"night"}' })));
@@ -364,7 +391,7 @@ assert.ok(!JSON.stringify(await words.backup()).includes('g-key'), 'the ordinary
 const before = structuredClone(store);
 wipe();
 await send({ type: 'restore', data: whole });
-for (const name of ['settings', 'screenKeys', 'cache', 'said', 'say:oven', 'audio:oven']) assert.deepEqual(store[name], before[name], name);
+for (const name of ['settings', 'screenKeys', 'films', 'cache', 'said', 'say:oven', 'audio:oven']) assert.deepEqual(store[name], before[name], name);
 assert.deepEqual([store.prefs.goal, store.prefs.lift, store.words.length], [30, 0.5, 1]);
 assert.equal(store.timer.stoppedAt, Date.parse(whole.saved), 'a running timer comes back stopped at the time of the backup');
 // what is already here is never replaced, and a file cannot send a key you have to another server
@@ -380,7 +407,7 @@ wipe();
 store.days = { '2026-12-01': { watched: 60, saved: 5 } };
 store.watch = { '2026-12-01': { aaa: { seconds: 60, title: 'a' } } };
 const older = { app: 'wordtrail', words: [{ word: 'Bread' }, { word: 'bread' }], days: { '2026-12-01': { watched: 1200, saved: 2, reviewed: 3 } }, watch: { '2026-12-01': { bbb: { seconds: 600, title: 'b' } } } };
-assert.equal(await words.restore(older), 1, 'the same word twice in a file is one word');
+assert.equal((await words.restore(older)).words, 1, 'the same word twice in a file is one word');
 assert.deepEqual(store.days['2026-12-01'], { watched: 1200, saved: 5, reviewed: 3 });
 await words.restore(older);
 assert.deepEqual(store.days['2026-12-01'], { watched: 1200, saved: 5, reviewed: 3 }, 'twice changes nothing');
@@ -445,5 +472,121 @@ wipe();
   WT.speak('bakery'); await wait();
   assert.equal(decoded, 0, 'the old word was played over the new one');
 }
+
+// ---- subtitle files of your own ----
+{
+  await load('src/subfile.js');
+  const files = globalThis.WT.files;
+  const srt = '\ufeff1\r\n00:00:00,500 --> 00:00:02,000\r\nSubtitles by someone www.example.com\r\n\r\n2\r\n00:00:05,000 --> 00:00:07,500\r\n<i>- What is that? [door slams]</i>\r\n- JOHN: It is a bakery.\r\n\r\n3\r\n00:00:08,000 --> 00:00:09,000\r\n(SIGHS)\r\n';
+  assert.deepEqual(files.parse(srt), [{ start: 5, end: 7.5, text: 'What is that? It is a bakery.' }]);
+  assert.deepEqual(files.parse('WEBVTT\n\n00:05.000 --> 00:06.200\nHello there.'), [{ start: 5, end: 6.2, text: 'Hello there.' }]);
+  assert.deepEqual(files.parse('[Script Info]\nDialogue: 0,0:00:01.50,0:00:03.00,Default,,0,0,0,,{\\an8}Wait, stop.\\NNow!'), [{ start: 1.5, end: 3, text: 'Wait, stop. Now!' }]);
+  // an Arabic file in the old Windows code page
+  const old = new Uint8Array([0x31, 10, 0x30, 0x30, 0x3a, 0x30, 0x31, 0x2c, 0x30, 0x20, 0x2d, 0x2d, 0x3e, 0x20, 0x30, 0x30, 0x3a, 0x30, 0x32, 0x2c, 0x30, 10, 0xe3, 0xd1, 0xcd, 0xc8, 0xc7]);
+  assert.equal(files.parse(files.decode(old.buffer))[0].text, 'مرحبا');
+  assert.equal(files.language([{ text: 'What is that? I do not know.' }]), 'en');
+  assert.equal(files.language([{ text: 'مرحبا يا صديقي' }]), 'ar');
+  assert.equal(files.language([{ text: 'Je ne sais pas encore, mon ami.' }]), 'other');
+  assert.equal(files.title('The.Matrix.1999.1080p.BluRay.x264.mkv'), 'The Matrix (1999)');
+  assert.equal(files.title('Some_Show.S02E07.720p.WEB-DL.mp4'), 'Some Show S02E07');
+  assert.equal(files.title('2001.A.Space.Odyssey.1968.mp4'), '2001 A Space Odyssey (1968)');
+  assert.equal(files.title('lesson.mp4'), 'lesson');
+
+  // Dialogue as films have it: uneven lengths and gaps. The same every run.
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const film = [];
+  for (let at = 2; film.length < 220;) { const long = 0.8 + random() * 3; film.push({ start: at, end: at + long, text: 'x' }); at += long + 0.2 + random() * 5; }
+  // the other language's file: another cut (7.3 s early), a few lines split differently
+  const other = film.filter((_, i) => i % 9).map((c) => ({ ...c, start: c.start - 7.3 + (random() - 0.5) * 0.2, end: c.end - 7.3 }));
+  let found = files.match(film, other);
+  assert.ok(Math.abs(found.offset - 7.3) <= 0.2 && found.scale === 1, JSON.stringify(found));
+  found = files.match(film, film.map((c) => ({ ...c, start: c.start * 25 / 23.976 + 3, end: c.end * 25 / 23.976 + 3 })));
+  assert.ok(found.scale === 23.976 / 25 && Math.abs(found.offset + 3 * 23.976 / 25) <= 0.2, JSON.stringify(found));
+  assert.equal(files.match(film, film.map(() => ({ start: random() * 900, end: 901, text: 'y' }))), null, 'two unrelated files were matched');
+
+  // listening: voices start where the captions should be, under noise, music swells and missed lines
+  const hear = (cues, from, to, shift, rate = 1) => {
+    const speech = cues.filter((_, i) => i % 7); // some captions have no voice loud enough to hear
+    const out = [];
+    for (let t = from; t < to; t += 0.1) {
+      const said = speech.some((c) => t >= c.start * rate + shift && t < c.end * rate + shift);
+      out.push({ t, v: -55 + (said ? 14 : 0) + random() * 14 + (Math.floor(t / 40) % 2 ? 9 : 0) });
+    }
+    return out;
+  };
+  found = files.fromSound(film, hear(film, 100, 190, 4.6));
+  assert.ok(found && Math.abs(found.offset - 4.6) <= 0.3, `heard ${JSON.stringify(found)}`);
+  found = files.fromSound(film, hear(film, 30, 330, -12, 25 / 23.976));
+  assert.ok(found && found.scale === 25 / 23.976 && Math.abs(found.offset + 12) <= 0.5, `heard ${JSON.stringify(found)}`);
+  assert.equal(files.fromSound(film, hear([], 100, 220, 0)), null, 'noise was taken for speech');
+  assert.equal(files.fromSound(film, hear(film, 100, 130, 4.6)), null, 'too little to be sure');
+}
+
+// ---- common phrases ----
+await load('data/chunks.js');
+await load('src/chunks.js');
+const { chunks } = globalThis.WT;
+const phrases = (text) => chunks.find(text.split(' ')).map((h) => h.chunk.phrase);
+assert.ok(chunks.all().length > 250);
+assert.equal(new Set(chunks.all().map((c) => c.phrase)).size, chunks.all().length, 'no phrase twice');
+assert.ok(chunks.all().every((c) => subs.LEVELS.includes(c.level) && c.meaning && c.arabic), 'every phrase has a level and both meanings');
+assert.deepEqual(phrases('I am looking forward to it.'), ['look forward to']);
+assert.deepEqual(phrases('She picked it up.'), ['pick up']);
+assert.deepEqual(phrases('He made up his mind.'), ["make up one's mind"]);
+assert.deepEqual(phrases('She runs a small bakery downtown.'), []);
+assert.equal(chunks.lookup('looking forward to')?.phrase, 'look forward to');
+assert.equal(chunks.lookup('I am looking forward to it'), null);
+
+// ---- the dictionary: both services read into one shape ----
+const dictionary = await load('dictionary.js');
+const tidy = dictionary.tidy({ word: 'decide', entries: [{ partOfSpeech: 'verb', language: { code: 'en' }, pronunciations: [{ text: '/dɪˈsaɪd/' }],
+  forms: [{ word: 'decides', tags: ['present', 'singular', 'third-person'] }, { word: 'decided', tags: ['past'] }, { word: 'en-conj', tags: ['inflection-template'] }],
+  senses: [{ definition: 'To choose.', examples: ['I decided.'], synonyms: ['choose'] }] }] });
+assert.equal(tidy.entries[0].pos, 'verb');
+assert.equal(tidy.entries[0].senses[0].definition, 'To choose.');
+assert.equal(tidy.entries[0].forms.past, 'decided');
+assert.ok(!JSON.stringify(tidy).includes('en-conj'), 'table names are not word forms');
+const second = dictionary.tidy([{ word: 'oven', phonetic: '/ˈʌvən/', meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'A hot box.' }] }] }]);
+assert.deepEqual([second.entries[0].pos, second.entries[0].senses[0].definition], ['noun', 'A hot box.']);
+assert.ok(dictionary.askable('go') && dictionary.askable("don't") && !dictionary.askable('<script>') && !dictionary.askable('a'.repeat(80)));
+
+// ---- versions ----
+const { newer } = await load('update.js');
+assert.ok(newer('1.18.0', '1.17.9') && newer('v2.0', '1.99.99') && newer('1.10.0', '1.9.0'));
+assert.ok(!newer('1.18.0', '1.18.0') && !newer('1.18', '1.18.0') && !newer('', '1.0.0'));
+
+// ---- listen first, typed answers, a forgiving queue and one's own words ----
+for (const [a, b] of [["I'm gonna go now", 'I am going to go now'], ['We want to see', 'we wanna see'], ["Don't stop, they're here.", 'do not stop they are here'], ['I have 5 cats', 'i have five cats'], ["It's OK", 'it is okay'], ["I can't.", 'I cannot']]) {
+  const r = subs.compare(a, b);
+  assert.ok(r.hits === r.total && !r.extra, `${a} / ${b}`);
+}
+assert.equal(subs.compare('house', 'the big house').extra, 2);
+assert.equal(subs.compare('ship', 'sheep').hits, 0);
+const NOW = Date.now();
+const waiting = (word, state, due) => ({ word, sentence: '', cards: { meaning: { ...sch.newCard(NOW), state, due } } });
+const onlyMeaning = { newPerDay: 2, reviewsPerDay: 200, cloze: false, listening: false };
+const piled = [waiting('rare', 0, NOW), waiting('easy', 0, NOW), waiting('mid', 0, NOW)];
+const order = { rare: 6, easy: 1, mid: 3 };
+assert.deepEqual(sch.queue(piled, [], onlyMeaning, NOW, (w) => order[w.word]).items.map((i) => i.word), ['easy', 'mid'], 'the commonest new words first');
+const late = Array.from({ length: sch.BACKLOG }, (_, i) => waiting(`late${i}`, 2, NOW - 3 * DAY));
+const held = sch.queue([...late, ...piled], [], onlyMeaning, NOW);
+assert.deepEqual([held.counts.new, held.counts.review, held.held], [0, sch.BACKLOG, 2], 'no new cards on top of a backlog');
+assert.equal(sch.queue([...late.slice(1), ...piled], [], onlyMeaning, NOW).counts.new, 2);
+
+for (const k of Object.keys(store)) delete store[k];
+await words.saveWord({ word: 'oven', sentence: 'The oven is hot.', card: { meaning: 'wrong', definition: 'a box', ipa: 'x' } });
+await words.editWord({ word: 'Oven', meaning: '  فرن ', memo: 'the one in the bakery' });
+const oven = async () => (await words.words())[0];
+await words.setCard('oven', { meaning: 'from the AI', definition: 'a hot box' });
+assert.deepEqual([(await oven()).card.meaning, (await oven()).card.definition, (await oven()).memo], ['فرن', 'a hot box', 'the one in the bakery'], 'what the learner wrote stays');
+await words.saveWord({ word: 'oven', card: { meaning: 'saved again' } });
+assert.equal((await oven()).card.meaning, 'فرن');
+const mineOnly = await words.backup();
+for (const k of Object.keys(store)) delete store[k];
+await words.restore(JSON.parse(JSON.stringify(mineOnly)));
+assert.deepEqual([(await oven()).card.meaning, (await oven()).memo, (await oven()).edited], ['فرن', 'the one in the bakery', ['meaning']]);
+await words.editWord({ word: 'oven', memo: '  ' });
+assert.equal((await oven()).memo, undefined);
 
 console.log('All logic checks passed');

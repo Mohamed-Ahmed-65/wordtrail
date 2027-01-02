@@ -1,0 +1,29 @@
+/* The player page: the film, its sentences beside it, and as little else as possible. */
+html { background: var(--bg); color: var(--text); }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 15px/1.6 var(--font); }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
+header .logo { display: flex; align-items: center; gap: 6px; color: var(--accent-strong); direction: ltr; }
+header .logo svg { width: 22px; height: 22px; fill: currentColor; }
+header h1 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+main { display: flex; gap: 16px; align-items: flex-start; padding: 16px 20px; direction: ltr; }
+.watch { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+#box { position: relative; background: black; border-radius: var(--radius); overflow: hidden; aspect-ratio: 16 / 9; max-height: calc(100vh - 190px); width: 100%; }
+#video { position: absolute; inset: 0; width: 100%; height: 100%; }
+#box:fullscreen { border-radius: 0; aspect-ratio: auto; max-height: none; }
+#under { direction: rtl; }
+#side { flex: none; width: min(400px, 34vw); }
+#side:empty { display: none; }
+@media (max-width: 900px) { main { flex-direction: column; align-items: stretch; } #side { width: 100%; } #side:empty { display: none; } }
+.start { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 32px 16px; }
+.drop { box-sizing: border-box; width: min(640px, 100%); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 48px 24px; border: 2px dashed var(--border); border-radius: 28px; background: var(--surface); text-align: center; }
+.drop h2 { margin: 0; font-size: 24px; text-wrap: balance; }
+.drop p { margin: 0; color: var(--muted); }
+body.over .drop { border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
+.message { width: min(640px, 100%); margin: 0; padding: 12px 18px; border-radius: var(--radius); background: var(--gold-soft); color: var(--on-gold); text-align: center; }
+.recent { width: min(640px, 100%); }
+.recent h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); }
+.recent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.recent button { font: inherit; cursor: pointer; width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 12px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); text-align: start; }
+.recent button:hover { background: var(--surface-2); }
+.recent span:last-child { flex: none; color: var(--muted); }
+[hidden] { display: none !important; }

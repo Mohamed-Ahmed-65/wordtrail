@@ -468,7 +468,9 @@ export async function screenPage() {
   stage = el('div', { className: 'stage' });
   root = el('div', { className: 'screen' },
     el('header', { className: 'hero' }, el('h1', { textContent: t('screen') }),
-      el('button', { type: 'button', className: 'btn', textContent: t('scSources'), onclick: showSources })),
+      el('div', { className: 'hero-acts' },
+        el('button', { type: 'button', className: 'btn play-file', textContent: t('playFile'), onclick: () => chrome.tabs.create({ url: chrome.runtime.getURL('player.html') }) }),
+        el('button', { type: 'button', className: 'btn', textContent: t('scSources'), onclick: showSources }))),
     stage,
     sources(),
     el('div', { className: 'toast', role: 'status' }));

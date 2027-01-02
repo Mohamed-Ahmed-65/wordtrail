@@ -50,7 +50,7 @@ const isKey = (key) => /^\d{4}-\d\d-\d\d$/.test(key || '');
 // Weeks start on Saturday in Arabic and on Sunday in English.
 const startOfWeek = (date) => atNoon(date, -((date.getDay() - (WT.lang() === 'ar' ? 6 : 0) + 7) % 7));
 export { minutesOf };
-const videoOf = (word) => word.url?.match(/[?&]v=([\w-]+)/)?.[1] || '';
+const videoOf = (word) => word.url?.match(/[?&#]v=([\w-]+)/)?.[1] || '';
 
 // Everything known about one day.
 export function dayData(key, { days, watch, words }) {
@@ -191,13 +191,15 @@ const rise = (node, i) => {
 
 function videoItem(video, day, i) {
   const words = day.saved.filter((w) => !w.chunk && videoOf(w) === video.id);
-  const url = video.manual?.url || `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}${video.at > 5 ? `&t=${video.at}s` : ''}`;
-  // What was added by hand with no address has no page to open.
-  const still = video.manual && !video.manual.url;
+  // A film of your own opens in our player; a video seen on some web page has no address kept.
+  const url = video.manual?.url ? video.manual.url : video.from
+    ? `${chrome.runtime.getURL('player.html')}#v=${encodeURIComponent(video.id)}&t=${video.at || 0}s`
+    : `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}${video.at > 5 ? `&t=${video.at}s` : ''}`;
+  const still = (video.manual && !video.manual.url) || video.from === 'page';
   const link = (className, ...content) => el('a', { className, href: url, target: '_blank', rel: 'noopener' }, ...content);
   const share = el('i');
   share.style.width = `${Math.max(3, Math.round((100 * video.seconds) / Math.max(1, day.seconds)))}%`;
-  const image = video.manual?.poster ? poster(video.manual.poster) : video.manual ? WT.icon(KIND_ICONS[video.manual.kind] || 'plus') : video.media ? poster(video.media.poster) : thumbnail(video.id);
+  const image = video.manual?.poster ? poster(video.manual.poster) : video.manual ? WT.icon(KIND_ICONS[video.manual.kind] || 'plus') : video.from ? WT.icon('film') : video.media ? poster(video.media.poster) : thumbnail(video.id);
   const minutes = el('span', { textContent: t('minShort', { n: minutesOf(video.seconds) }) });
   const title = video.title || (video.manual ? kindName(video.manual.kind) : t('videoUntitled'));
   const label = () => el('span', { dir: 'auto', textContent: title });
@@ -217,7 +219,7 @@ function videoItem(video, day, i) {
       ? el('span', { className: 'thumb kind' }, image, minutes)
       : video.media
         ? el('span', { className: 'thumb poster' }, image, minutes)
-        : link(video.manual ? (video.manual.poster ? 'thumb cover' : 'thumb kind') : 'thumb', image, minutes),
+        : link(video.manual ? (video.manual.poster ? 'thumb cover' : 'thumb kind') : video.from ? 'thumb kind' : 'thumb', image, minutes),
     el('div', { className: 'about' },
       still
         ? el('span', { className: 'name' }, label())
@@ -229,6 +231,32 @@ function videoItem(video, day, i) {
       el('div', { className: 'share-bar' }, share),
       words.length ? el('div', { className: 'chips', dir: 'ltr' }, words.map((w) => el('span', { textContent: w.word }))) : null),
     forget), i);
+}
+
+// What was counted before Arabic videos stopped being: theirs to remove, all days at once, names shown first.
+const arabicCounted = (data) => Object.entries(data.watch).flatMap(([date, videos]) => Object.entries(videos)
+  .filter(([, v]) => !v.manual && !v.from && !v.media && /\p{Script=Arabic}/u.test(`${v.title || ''} ${v.channel || ''}`))
+  .map(([id, v]) => ({ date, id, title: v.title || id })));
+
+function arabicLeft(data) {
+  const found = arabicCounted(data);
+  if (!found.length) return null;
+  const names = [...new Set(found.map((v) => v.title))];
+  const button = el('button', {
+    type: 'button', className: 'btn small', textContent: t('arRemove'),
+    onclick: async () => {
+      const list = [...names.slice(0, 8).map((name) => `• ${name.slice(0, 60)}`), ...(names.length > 8 ? ['…'] : [])].join('\n');
+      if (!confirm(t('arAsk', { list }))) return;
+      button.disabled = true;
+      try {
+        for (const v of found) await send({ type: 'forgetVideo', date: v.date, video: v.id });
+      } catch (e) {
+        console.warn(e);
+        button.disabled = false;
+      }
+    }
+  });
+  return el('p', { className: 'arabic-left' }, el('span', { textContent: t('arLeft', { n: names.length }) }), button);
 }
 
 function dayPanel(data, key, go) {
@@ -248,6 +276,7 @@ function dayPanel(data, key, go) {
       Object.assign(iconButton('newer', t('nextDay'), () => go(store.today(atNoon(day.date, 1))), { className: 'ib flip' }), { disabled: key >= today }),
       el('button', { type: 'button', className: `btn ${empty ? 'primary' : ''} add-time`, textContent: t('addTime'), onclick: () => openAddTime(key) }),
       empty ? null : el('button', { type: 'button', className: 'btn primary make', textContent: t('makeCard'), onclick: () => openCard(day, data) })),
+    arabicLeft(data),
     empty
       ? el('p', { className: 'muted empty', textContent: t(key === today ? 'todayEmpty' : 'dayEmpty') })
       : [

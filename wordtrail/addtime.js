@@ -19,7 +19,11 @@ export const dayOf = (pick) => (pick.date === 'today' ? store.today() : pick.dat
 
 export function dateChips(pick) {
   const label = () => (pick.date === 'other' && pick.other ? dateText(atNoon(new Date(`${pick.other}T12:00`)), { day: 'numeric', month: 'short' }) : t('scOtherDay'));
-  const picker = el('input', { type: 'date', max: store.today(), value: pick.other || store.today(), 'aria-label': t('scOtherDay'), hidden: pick.date !== 'other' });
+  // "Another day" starts two days back: today and yesterday have chips of their own.
+  const picker = el('input', { type: 'date', max: store.today(), value: pick.other || store.today(atNoon(new Date(), -2)), 'aria-label': t('scOtherDay'), hidden: pick.date !== 'other' });
+  // The calendar opens from a press on the box itself. Opened the moment the box appears, before it has a
+  // place on the page, Chrome puts the calendar in the corner of the screen.
+  picker.addEventListener('click', () => { try { picker.showPicker?.(); } catch { /* already open */ } });
   picker.addEventListener('change', () => {
     if (!picker.value || picker.value > store.today()) picker.value = store.today();
     pick.other = picker.value;
@@ -31,7 +35,7 @@ export function dateChips(pick) {
       pick.date = value;
       chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.date === value)));
       picker.hidden = value !== 'other';
-      if (value === 'other') { pick.other ||= picker.value; other.textContent = label(); picker.showPicker?.(); }
+      if (value === 'other') { pick.other ||= picker.value; other.textContent = label(); picker.focus(); }
     }
   }));
   const other = chips[2];
@@ -84,7 +88,7 @@ export async function openAddTime(day) {
   let reads = 0;
 
   const body = el('div', {});
-  const dialog = el('div', { className: 'add', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'add-title' },
+  const dialog = el('div', { className: 'add', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'add-title', tabIndex: -1 },
     el('header', {}, el('h2', { id: 'add-title', textContent: t('addTime') }), iconButton('close', t('close'), () => close())),
     el('p', { className: 'muted small', textContent: t('atHint') }),
     body);
@@ -131,12 +135,13 @@ export async function openAddTime(day) {
     const status = el('small', { className: 'muted', role: 'status', textContent: t('atLinkHint') });
     const found = el('div', { className: 'found' });
     const howName = el('span');
-    const howPicks = el('div', { className: 'picks' });
+    const howPicks = el('div', { className: 'picks time' });
     const counts = el('small', { className: 'muted', role: 'status' });
     const how = el('div', { className: 'group', role: 'group' }, howName, howPicks, counts);
 
     function check() {
       add.disabled = !(amount() >= 1 && amount() <= 36000);
+      add.textContent = add.disabled ? t('atAdd') : t('atAddN', { n: minutesOf(amount()) }); // says what it will do
       quick.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.minutes) === Number(minutes.value))));
       shares.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.share) === share)));
       counts.textContent = share && link?.seconds ? t('atCounts', { t: span(amount()) }) : '';
@@ -155,6 +160,7 @@ export async function openAddTime(day) {
       howName.textContent = t(long ? 'atHowMuch' : 'atLong');
       how.setAttribute('aria-label', howName.textContent);
       howPicks.replaceChildren(...(long ? shares : quick), minutes);
+      howPicks.classList.toggle('shares', long);
       minutes.placeholder = t(long ? 'atOrMinutes' : 'atMinutes');
       check();
     }
@@ -230,8 +236,8 @@ export async function openAddTime(day) {
 
     return el('form', { onsubmit: submit, noValidate: true },
       timer ? el('p', { className: 'stopped', role: 'status', textContent: t('atStopped') }) : null,
-      group(t('atLink'), el('div', { className: 'linked' }, address, get), status, found),
       group(t('atWhat'), el('div', { className: 'picks kinds' }, kinds), name),
+      group(t('atLink'), el('div', { className: 'linked' }, address, get), status, found),
       how,
       group(t('atWhen'), dateChips(pick)),
       wrong,
@@ -243,7 +249,8 @@ export async function openAddTime(day) {
     clearInterval(ticking);
     const counting = timer && !timer.stoppedAt;
     body.replaceChildren(counting ? running() : form());
-    body.querySelector(counting ? '.btn.primary' : 'input[type="number"]')?.focus({ preventScroll: true });
+    // The dialog itself takes the focus: no box is ringed before anything is chosen.
+    (counting ? body.querySelector('.btn.primary') : dialog).focus({ preventScroll: true });
   }
 
   function close() {
@@ -259,7 +266,7 @@ export async function openAddTime(day) {
     // Focus stays inside the dialog while it is open.
     const stops = [...dialog.querySelectorAll('button, input')].filter((x) => !x.disabled && x.offsetParent);
     const edge = event.shiftKey ? stops[0] : stops.at(-1);
-    if (document.activeElement === edge || !dialog.contains(document.activeElement)) {
+    if (document.activeElement === edge || document.activeElement === dialog || !dialog.contains(document.activeElement)) {
       event.preventDefault();
       (event.shiftKey ? stops.at(-1) : stops[0]).focus();
     }

@@ -51,11 +51,15 @@ function stands(word, sentence) {
 // For a chunk the gap card asks for the whole piece from its first letters.
 const usable = (entry, type) => type === 'meaning' || (type === 'listening' ? Boolean(entry.sentence) : entry.chunk || stands(entry.word, entry.sentence));
 
+// This many reviews left over from earlier days, and no new cards are brought in.
+export const BACKLOG = 30;
+
 /**
  * What to study now: learning cards that are due, then reviews and new cards within today's limits.
  * Only one card of a word per day (except while it is being learned), as Anki does with sibling cards.
+ * `rank` says which new words come first (the smaller the sooner); without it they come as listed.
  */
-export function queue(words, log, prefs, now = Date.now()) {
+export function queue(words, log, prefs, now = Date.now(), rank) {
   const from = dayStart(now);
   const till = dayEnd(now);
   const today = log.filter((entry) => entry.t >= from);
@@ -79,12 +83,13 @@ export function queue(words, log, prefs, now = Date.now()) {
       const sibling = seenToday.has(entry.word) && seenToday.get(entry.word) !== type;
       if (sibling || taken.has(entry.word)) continue;
       if (card.state === STATE.review && card.due <= till) { reviews.push(item); taken.add(entry.word); }
-      else if (card.state === STATE.new) { fresh.push(item); taken.add(entry.word); }
+      else if (card.state === STATE.new) { fresh.push({ ...item, rank: rank ? rank(entry) : 0 }); taken.add(entry.word); }
     }
   }
   const byDue = (a, b) => a.due - b.due;
   const dueReviews = reviews.sort(byDue).slice(0, reviewLeft);
-  const newCards = fresh.slice(0, newLeft);
+  const held = reviews.filter((i) => i.due < from).length >= BACKLOG;
+  const newCards = held ? [] : fresh.sort((a, b) => a.rank - b.rank).slice(0, newLeft);
 
   // Spread the new cards evenly between the reviews.
   const mixed = [];
@@ -102,7 +107,7 @@ export function queue(words, log, prefs, now = Date.now()) {
     review: mixed.filter((i) => i.state === STATE.review).length
   };
   const items = [...learning.filter((i) => i.due <= now), ...mixed, ...learning.filter((i) => i.due > now)];
-  return { items, counts, total: items.length };
+  return { items, counts, total: items.length, held: held ? Math.min(fresh.length, newLeft) : 0 };
 }
 
 /** Numbers for the dashboard. */

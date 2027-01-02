@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "WordTrail",
-  "version": "1.17.0",
-  "description": "اتعلّم إنجليزي من يوتيوب: ترجمة تفاعلية على الفيديو، مراجعة ذكية، وبمفتاح الـ AI بتاعك. من غير حساب.",
+  "version": "1.18.0",
+  "description": "Learn English from YouTube: clickable subtitles, words saved with the video's sound, smart review and your own AI key. No account.",
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
-  "permissions": ["storage", "unlimitedStorage"],
+  "permissions": ["storage", "unlimitedStorage", "activeTab", "scripting"],
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://i.ytimg.com/*",
@@ -13,6 +13,8 @@
     "https://api.tvmaze.com/*",
     "https://static.tvmaze.com/*",
     "https://www.omdbapi.com/*",
+    "https://freedictionaryapi.com/*",
+    "https://api.dictionaryapi.dev/*",
     "https://m.media-amazon.com/*",
     "https://api.anthropic.com/*",
     "https://api.openai.com/*",
@@ -27,12 +29,12 @@
     { "matches": ["https://www.youtube.com/*"], "js": ["src/hook.js"], "run_at": "document_start", "world": "MAIN" },
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["src/i18n.js", "data/levels.js", "src/subtitles.js", "src/ui.js", "src/ask.js", "data/verbs.js", "src/tenses.js", "src/main.js", "src/overlay.js", "src/focus.js", "src/loopbar.js", "src/practice.js", "src/panel.js"],
+      "js": ["src/i18n.js", "data/levels.js", "src/subtitles.js", "data/chunks.js", "src/chunks.js", "src/ui.js", "src/tour.js", "src/wordinfo.js", "src/ask.js", "data/verbs.js", "src/tenses.js", "src/main.js", "src/overlay.js", "src/game.js", "src/focus.js", "src/loopbar.js", "src/shadow.js", "src/practice.js", "src/panel.js"],
       "css": ["css/page.css"],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
-    { "resources": ["css/theme.css", "css/overlay.css", "css/panel.css", "css/button.css"], "matches": ["https://www.youtube.com/*"] }
+    { "resources": ["css/theme.css", "css/overlay.css", "css/panel.css", "css/button.css", "css/tour.css"], "matches": ["https://www.youtube.com/*"] }
   ]
 }

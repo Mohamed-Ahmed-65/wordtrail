@@ -125,7 +125,7 @@
 
   function reveal(plan, right) {
     const { found, line } = plan;
-    const url = `https://www.youtube.com/watch?v=${state.videoId}&t=${Math.floor(line.start)}s`;
+    const url = app.link(line.start);
     const entry = { tense: found.tense, verb: found.verb, base: found.base, sentence: line.text, translation: line.translation || '', url, time: Math.floor(line.start) };
     app.change({ type: 'focusAnswer', ...entry, right }).catch((e) => console.warn('WordTrail', e));
     const keep = el('button', { type: 'button', className: 'btn', textContent: t(right ? 'keepReview' : 'keptReview'), disabled: !right });

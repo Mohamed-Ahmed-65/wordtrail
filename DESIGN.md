@@ -94,6 +94,16 @@ One road from A1 to the target, a bar per level: quiet fill for levels already h
 
 Read top to bottom: the word; the ways of hearing it as one named group; its sentence; its meaning; two equal choices about the word (save, know); then the sentence's tools as one quiet row. The meaning's button is the only solid one.
 
+## Levels, phrases and Arabic on request
+
+Each CEFR level has one hue (`.lv`, in `theme.css`), the same on the video, in the word card and in the list; the level's name is always written on it. A common phrase is one tinted stretch with a line under it, never a second text. Arabic that was not asked for waits behind a blur (`.veil`) and clears on a press.
+
+My words is grouped by level, with phrases and unlisted words in groups of their own. A row is one line; everything else is in the pane beside the list (a sheet from the bottom on a narrow window). Hovering previews, pressing keeps.
+
+## EarCatch
+
+The listening game owns the video only at the end of a sentence. Order is fixed: choices, the line, the hold, the answer, then the Arabic. Choices deal in 60 ms apart; a wrong one shakes and is struck through, and the line is said again. Score, streak and the keys 1 to 4 stay out of the sentence's way.
+
 ## Do's and Don'ts
 
 - Do keep at most two hinted words in a sentence.

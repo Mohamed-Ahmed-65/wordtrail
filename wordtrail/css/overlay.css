@@ -19,7 +19,8 @@ button:focus-visible { outline: 2px solid var(--v-primary); outline-offset: 2px;
 .tok.now, .tok.now .w { color: var(--aqua); }
 .tr { margin-top: 4px; font-size: calc(17px * var(--s)); line-height: 1.6; color: var(--v-text); transition: filter .2s var(--ease); }
 .peek { filter: blur(6px); cursor: help; }
-.subs.aimed:hover .tr.peek { filter: none; }
+.subs.aimed:hover .tr.peek, .subs.aimed:hover .en.peek, .en.peek:focus-within { filter: none; }
+.en { transition: filter .2s var(--ease); }
 
 .w { cursor: pointer; border-radius: 6px; padding: 0 1px; outline: none; }
 /* Pointing at a word: a plain white chip with crisp dark letters. The ring gives it room without moving the line.
@@ -46,8 +47,12 @@ button:focus-visible { outline: 2px solid var(--v-primary); outline-offset: 2px;
 
 .status { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: var(--glass); padding: 6px 14px; border-radius: 999px; font-size: 13px; white-space: nowrap; max-width: 80%; overflow: hidden; text-overflow: ellipsis; }
 
-.card, .menu, .quiz { position: absolute; box-sizing: border-box; pointer-events: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 24px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); font-size: 14px; line-height: 1.6; text-align: start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.card { z-index: 3; padding: 14px 18px 16px; cursor: auto; user-select: text; }
+.card, .aipage, .shadow, .menu, .quiz, .game-panel, .jot { position: absolute; box-sizing: border-box; pointer-events: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 24px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); font-size: 14px; line-height: 1.6; text-align: start; overflow-y: auto; overscroll-behavior: contain; }
+/* The bar stops short of the round corners. */
+.card::-webkit-scrollbar-track, .menu::-webkit-scrollbar-track, .quiz::-webkit-scrollbar-track, .game-panel::-webkit-scrollbar-track { margin: 18px 0; }
+.card { z-index: 3; padding: 0 18px 16px; cursor: auto; user-select: text; }
+/* The word and the way out stay put while its meanings scroll under them. */
+.card > header { position: sticky; top: 0; z-index: 2; margin: 0 -8px; padding: 12px 8px 6px; background: var(--surface); }
 .card p, .quiz p { margin: 6px 0; }
 .card header, .quiz header { display: flex; align-items: center; gap: 4px; direction: ltr; }
 .card header strong { flex: 1; font-size: 28px; line-height: 1.2; color: var(--accent-strong); }
@@ -90,6 +95,10 @@ button:focus-visible { outline: 2px solid var(--v-primary); outline-offset: 2px;
 .listen .icon, .tool .icon { width: 18px; height: 18px; }
 .tool:disabled { color: var(--accent); cursor: default; }
 
+.menu .flip i { flex: none; position: relative; box-sizing: border-box; width: 34px; height: 20px; border-radius: 999px; border: 2px solid var(--muted); transition: background-color .2s, border-color .2s; }
+.menu .flip i::before { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: inset-inline-start .2s cubic-bezier(.16, 1, .3, 1), background-color .2s; }
+.menu .flip[aria-checked="true"] i { background: var(--accent); border-color: var(--accent); }
+.menu .flip[aria-checked="true"] i::before { inset-inline-start: 17px; background: var(--on-accent); }
 .menu { z-index: 4; right: 12px; bottom: 58px; width: min(330px, calc(100% - 24px)); max-height: calc(100% - 70px); padding: 10px; }
 .group { padding: 4px 4px 8px; }
 .group .swatches { padding: 4px 3px; }
@@ -212,3 +221,194 @@ kbd { font: 600 11px var(--font); border: 1px solid var(--border); border-radius
 .btn.ask { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .btn.ask .icon { width: 16px; height: 16px; }
 
+/* A common phrase: one tinted stretch under its words, the gaps between them included. */
+/* One soft mark over the whole phrase, with no rule under it. The space between two of its words is filled by a
+   shadow, which is painted only outside the box, so the two tints never overlap into a seam. */
+.tok.ck { background: oklch(70% .14 320 / .3); border-radius: 0; }
+.tok.ck:not(.ck-b) { box-shadow: .28em 0 0 oklch(70% .14 320 / .3); }
+.tok.ck-a { border-radius: 8px 0 0 8px; } .tok.ck-b { border-radius: 0 8px 8px 0; } .tok.ck-a.ck-b { border-radius: 8px; }
+.in-chunk { border-radius: 14px; padding: 8px 12px; margin: 4px 0 8px; background: oklch(70% .12 320 / .16); }
+.in-chunk p { margin: 2px 0; }
+.in-chunk small { color: var(--muted); font-weight: 600; }
+.in-chunk .btn { margin-top: 4px; }
+.card header .lv { margin-inline-end: auto; }
+.card header strong:has(+ .lv) { flex: 0 1 auto; margin-inline-end: 6px; }
+.meaning details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--accent); }
+.btn.ai { margin-top: 8px; }
+.tools .ib[data-mode="off"] { opacity: .5; }
+.tools .ib[data-mode="always"] { color: var(--aqua); }
+.tr.reward { font-size: calc(19px * var(--s)); color: var(--sun); animation: rise .35s var(--ease); cursor: text; }
+
+/* EarCatch */
+.hud { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 3px 8px 3px 16px; border-radius: 999px; background: var(--glass); font-size: 13px; white-space: nowrap; }
+.hud strong { color: var(--aqua); }
+.hud span { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.hud b { font-size: 16px; }
+.hud .icon { width: 15px; height: 15px; }
+.hud-streak { color: var(--v-muted); }
+.hud-streak.hot { color: var(--sun); }
+.hud .ib { width: 28px; height: 28px; }
+.after.game { flex-direction: column; align-items: center; gap: calc(8px * var(--s)); }
+.after.game .picks { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(10px * var(--s)); direction: ltr; }
+.after.game .pick { display: inline-flex; align-items: center; gap: 10px; min-width: calc(120px * var(--s)); justify-content: center; font-size: calc(19px * var(--s)); padding: calc(10px * var(--s)) calc(20px * var(--s)); animation: deal .36s var(--ease) backwards; animation-delay: calc(var(--i) * 60ms); }
+.after.game .pick::after { content: attr(data-key) / ''; font-size: .6em; line-height: 1.5; min-width: 1.5em; border: 1px solid rgba(255, 255, 255, .3); border-radius: 5px; color: var(--v-muted); }
+.after.game .pick:disabled { text-decoration: line-through; }
+.game-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.game-act { display: inline-flex; align-items: center; gap: 6px; font: 600 calc(13px * var(--s)) var(--font); cursor: pointer; color: var(--ink); background: var(--glass); border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; padding: calc(5px * var(--s)) calc(13px * var(--s)); }
+.game-act:hover { border-color: var(--aqua); }
+.game-act.strong { background: var(--v-primary); border-color: var(--v-primary); color: var(--v-on-primary); }
+.game-act kbd { color: inherit; border-color: currentColor; opacity: .65; }
+.game-act:disabled { opacity: .5; }
+.game-type { font: 600 calc(19px * var(--s)) var(--font); color: var(--ink); background: var(--glass); border: 2px solid var(--v-primary); border-radius: 999px; padding: calc(8px * var(--s)) calc(20px * var(--s)); width: min(340px, 80vw); text-align: center; outline: none; }
+.verdict { margin: 0; padding: 3px 14px; border-radius: 999px; background: var(--glass); font-weight: 700; font-size: calc(15px * var(--s)); }
+.verdict.bad { color: var(--sun); }
+.lead-bar { display: block; width: 180px; height: 4px; border-radius: 2px; background: var(--v-primary); transform-origin: left; animation: lead 1.6s linear forwards; }
+.w.won, .w.shown { position: relative; }
+.w.shown { color: var(--sun); animation: land .45s var(--ease); }
+.gain { position: absolute; top: -1.4em; left: 50%; translate: -50% 0; font-size: .6em; font-weight: 800; color: var(--v-good); animation: gain .9s var(--ease) forwards; pointer-events: none; }
+@keyframes deal { from { opacity: 0; transform: translateY(16px) scale(.9); } }
+@keyframes lead { from { transform: scaleX(0); } }
+@keyframes gain { from { opacity: 0; transform: translateY(8px); } 30% { opacity: 1; } to { opacity: 0; transform: translateY(-14px); } }
+
+.game-panel { z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100% - 24px)); max-height: calc(100% - 20px); padding: 10px 18px 12px; }
+.game-panel header { display: flex; align-items: center; justify-content: space-between; }
+.game-panel h2 { margin: 0; font-size: 20px; color: var(--accent-strong); }
+.game-panel h3 { margin: 10px 0 4px; font-size: 13px; color: var(--muted); }
+.game-panel p { margin: 2px 0 4px; line-height: 1.45; }
+.game-levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0; }
+.game-levels button { display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; font: inherit; line-height: 1.35; cursor: pointer; color: var(--text); background: var(--surface-2); border: 2px solid transparent; border-radius: 14px; padding: 6px 4px; transition: border-color .15s, background-color .15s; }
+.game-levels button:hover { border-color: var(--border); }
+.game-levels button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
+.game-levels span { font-size: 11px; opacity: .8; }
+.game-panel .game-about { min-height: 1.45em; margin: 2px 0 10px; text-align: center; font-size: 12px; color: var(--muted); }
+.game-options summary { margin-top: 8px; cursor: pointer; text-align: center; font-size: 13px; color: var(--muted); }
+.game-options summary:hover { color: var(--text); }
+/* While a question waits, the words of the line are not to be hovered or pressed, and its tools stay away. */
+.en.asking .w { pointer-events: none; }
+.stage.gaming .tools { display: none; }
+.game-panel .group { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; margin-top: 6px; }
+.game-panel .group > span { margin: 0; font-size: 12px; color: var(--muted); }
+@media (max-width: 420px) { .game-levels { grid-template-columns: 1fr 1fr; } }
+.game-start { width: 100%; margin: 10px 0 4px; font-size: 15px; padding: 7px; }
+.game-figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; text-align: center; }
+.game-figures div { background: var(--surface-2); border-radius: 16px; padding: 8px 4px; }
+.game-figures b { display: block; font-size: 24px; color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.game-figures span { font-size: 12px; color: var(--muted); }
+.game-missed { list-style: none; margin: 0 0 10px; padding: 0; max-height: 160px; overflow-y: auto; }
+.game-missed li { display: flex; align-items: center; gap: 8px; padding: 2px 0; direction: ltr; }
+.game-missed b { flex: 1; }
+@media (prefers-reduced-motion: reduce) { .gain, .lead-bar { display: none; } }
+.loop-row { flex-wrap: wrap; }
+
+/* The way into EarCatch: at the side of the picture, there while you watch and quieter when YouTube's controls go. */
+.ear { position: absolute; top: 64px; right: 14px; z-index: 1; pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; background: var(--glass); color: var(--ink); font: 600 13px/1.4 var(--font); cursor: pointer; transition: opacity .2s, background-color .15s; }
+.ear[hidden], .shorts .ear { display: none; }
+.ear .icon { width: 17px; height: 17px; color: var(--aqua); }
+.ear:hover, .ear:focus-visible { background: #fff; color: #111; }
+.idle .ear { opacity: .65; }
+.idle .ear:hover { opacity: 1; }
+
+/* ---- the AI page beside the card ---- */
+.aipage { z-index: 3; display: flex; flex-direction: column; gap: 10px; overflow: hidden; padding: 12px 18px 16px; cursor: auto; user-select: text; }
+.aipage[hidden] { display: none; }
+.aipage p { margin: 0; }
+.aipage header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.aipage header strong { color: var(--accent-strong); font-size: 15px; }
+.aipage .ai-about { padding-bottom: 10px; border-bottom: 1px solid var(--border); font-weight: 600; text-align: start; max-height: 4.8em; overflow-y: auto; flex: none; }
+.ai-log { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; }
+.ai-turn { display: flex; flex-direction: column; gap: 6px; }
+.ai-turn .btn { align-self: flex-start; }
+.ai-q { align-self: flex-end; max-width: 85%; padding: 4px 12px; border-radius: 14px; background: var(--accent-soft); color: var(--on-accent-soft); font-size: 12.5px; font-weight: 600; }
+.ai-text { display: flex; flex-direction: column; gap: 8px; }
+.ai-text .field:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+.aipage .ai-ask { display: flex; gap: 6px; }
+.aipage .ai-ask input { flex: 1; min-width: 0; box-sizing: border-box; font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 7px 14px; }
+.aipage .ai-ask input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- the word card, in three groups: the word and its sound, its meaning, your sentence ---- */
+.card .listen { margin: 0 0 8px; padding: 0; background: transparent; }
+.card .meaning .big { font-size: 21px; margin: 0; }
+.card .meaning > p.muted { margin: 4px 0 0; font-size: 13px; }
+.next .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.next { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.next:empty { display: none; }
+.next .btn, .next .btn.quiet, .next summary { margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--accent); font: 600 12px/1.6 var(--font); cursor: pointer; }
+.next .btn:hover, .next summary:hover { border-color: var(--accent); }
+.next summary { list-style: none; }
+.next summary::after { content: ' ▾'; }
+.next details[open] { flex-basis: 100%; }
+.next details[open] > summary { display: inline-block; margin-bottom: 8px; }
+.next details[open] > summary::after { content: ' ▴'; }
+.next .arabic { flex-basis: 100%; border: 0; margin: 2px 0 0; padding: 0; }
+.card [hidden] { display: none; }
+.card .context { margin-top: 10px; padding: 8px 12px 2px; border-radius: 16px; background: var(--surface-2); }
+.card .context .sentence { margin: 0; color: var(--text); line-height: 1.6; }
+.card .context .part-start { display: block; margin: 2px 0 0; padding: 0; font-size: 12px; }
+.card .context .more { margin-top: 4px; padding-top: 2px; border-top: 1px solid var(--border); }
+.card .context .tool:hover:not(:disabled) { background: var(--surface); color: var(--text); }
+.card .context .pk:hover { background: var(--surface); }
+.card .actions { margin-top: 2px; }
+
+/* ---- one's own note on something saved ---- */
+.offer { flex-direction: column; gap: 8px; padding: 14px 16px; direction: inherit; }
+.offer[dir] p { margin: 0; font-weight: 600; }
+.offer-acts { display: flex; justify-content: flex-end; gap: 6px; }
+.stage.touring .tools { opacity: 1; transform: none; pointer-events: auto; }
+.card .noting { margin-top: 10px; scroll-margin-bottom: 16px; }
+.noting[hidden], .jot[hidden] { display: none; }
+.jot { z-index: 6; top: 12px; left: 12px; width: min(320px, calc(100% - 24px)); display: flex; align-items: flex-start; gap: 4px; padding: 10px 10px 10px 14px; border-radius: 18px; direction: ltr; }
+.jot .jotting { direction: rtl; }
+.jot[dir="ltr"] .jotting { direction: ltr; }
+.jotting { display: grid; flex: 1; min-width: 0; gap: 4px; }
+.jotting > span { font-size: 12.5px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jotting textarea { box-sizing: border-box; width: 100%; resize: none; font: 14px/1.5 var(--font); color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 6px 10px; }
+.jotting textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.jotting small { font-size: 11.5px; color: var(--muted); }
+.jotting small:empty { display: none; }
+
+/* ---- shadowing: one part, three steps, one button ---- */
+.stage.shadowing .dock, .stage.shadowing .ear { display: none; }
+.shadow { z-index: 5; left: 12px; right: 12px; top: 12px; margin: 0 auto; width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px); display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 16px; }
+.shadow[hidden] { display: none; }
+.shadow > * { flex: none; }
+.shadow p { margin: 0; }
+.shadow header { display: flex; align-items: center; gap: 10px; }
+.shadow-steps { display: flex; flex: 1; gap: 4px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.shadow-steps li { flex: 1; counter-increment: step; padding: 5px 4px 0; border-top: 3px solid var(--border); color: var(--muted); font: 600 11.5px/1.5 var(--font); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shadow-steps li::before { content: counter(step) ' · '; }
+.shadow-steps li.now { border-top-color: var(--accent); color: var(--text); }
+.shadow-steps li.past { border-top-color: var(--accent-soft); }
+.shadow .seg button { padding: 3px 9px; font-size: 12px; }
+.shadow-text { font-size: 22px; font-weight: 600; line-height: 1.7; text-align: center; direction: ltr; max-height: 5.1em; overflow-y: auto; }
+.shadow-text span { border-radius: 6px; padding: 0 2px; transition: filter .2s, background-color .12s, color .12s; }
+.shadow-text.hide span { filter: blur(7px); user-select: none; }
+.shadow-text span.on { background: var(--accent-soft); color: var(--on-accent-soft); }
+.shadow .link { align-self: center; border: 0; background: transparent; color: var(--accent); font: 600 12px/1.6 var(--font); cursor: pointer; padding: 2px 8px; }
+.shadow-hint { display: flex; justify-content: center; align-items: center; gap: 8px; color: var(--muted); text-align: center; }
+.shadow-when { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.shadow-when .seg button { padding: 3px 14px; font-size: 12px; }
+/* Whose turn it is, large enough to see without looking for it. */
+.turn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 14px; border-radius: 18px; background: var(--surface-2); text-align: center; border: 2px solid transparent; }
+.turn .icon { width: 24px; height: 24px; }
+.turn strong { font-size: 18px; }
+.turn span { font-size: 12.5px; color: var(--muted); }
+.turn > b { font-size: 40px; line-height: 1.1; color: var(--accent); }
+.turn.you { background: var(--accent-soft); color: var(--on-accent-soft); border-color: var(--accent); animation: yours .9s ease-in-out infinite alternate; }
+.turn.you.hearing { animation: none; }
+.turn.you span { color: inherit; }
+@keyframes yours { to { border-color: transparent; } }
+.meter { width: min(260px, 80%); height: 8px; border-radius: 999px; background: rgba(127, 127, 127, .35); overflow: hidden; }
+.meter i { display: block; width: 0; height: 100%; background: var(--accent); transition: width .08s linear; }
+.takes { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-radius: 16px; background: var(--surface-2); }
+.take { display: flex; align-items: center; gap: 8px; }
+.take .ib { flex: none; width: 30px; height: 30px; }
+.take > span { flex: none; width: 56px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.wave { flex: 1; min-width: 0; height: 30px; display: flex; }
+.wave > div { display: flex; align-items: center; gap: 1px; height: 100%; }
+.wave i { flex: 1; min-width: 1px; border-radius: 2px; background: var(--muted); }
+.take.you .wave i { background: var(--accent); }
+.shadow-verdict { font-weight: 600; text-align: center; font-size: 13px; }
+.shadow-main:disabled { opacity: .45; }
+.shadow-actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px; }
+.shadow-main { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 200px; padding: 9px 20px; }
+.shadow-main kbd { font: 600 10px/1.6 var(--font); padding: 0 6px; border: 1px solid currentColor; border-radius: 5px; opacity: .7; }

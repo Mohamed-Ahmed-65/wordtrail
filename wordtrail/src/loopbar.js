@@ -28,7 +28,17 @@
     const line = part && state.lines.find((l) => l.start === part.line.start);
     return part && { ...(line ? WT.ask.around(line) : { sentence: part.line.text, video: WT.ask.videoName() }), kind: 'line', text: part.text };
   }, { before: () => app.video()?.pause() });
-  const bar = el('div', { className: 'loop', role: 'group', dir: 'ltr' }, el('div', { className: 'loop-row' }, times, laps, speeds, save, ask, stop), track);
+  // The learner's AI on whatever part is picked: its answer opens on the AI page.
+  const ai = {}; // the conversation about the repeated part
+  const explain = el('button', { type: 'button', className: 'btn glass', onclick: (e) => {
+    const part = partOf(state.range);
+    if (!part) return;
+    app.video()?.pause();
+    WT.stage.askPage(ai, { label: t('explainAi'), about: part.text, sentence: part.line.text, from: e.currentTarget, work: () => WT.send({ type: 'explain', text: part.text, sentence: part.line.text }) });
+  } });
+  // Say the repeated part after the speaker (src/shadow.js).
+  const shadow = el('button', { type: 'button', className: 'btn glass shadow-open', onclick: () => { if (state.range) WT.shadowing.open(state.range.a, state.range.b); } });
+  const bar = el('div', { className: 'loop', role: 'group', dir: 'ltr' }, el('div', { className: 'loop-row' }, times, laps, speeds, save, shadow, explain, ask, stop), track);
   bar.hidden = true;
   dock.insertBefore(bar, after);
 
@@ -96,6 +106,12 @@
     const saved = part && state.saved.has(part.text.toLowerCase());
     save.textContent = saved ? t('saved') : part && part.text === part.line.text ? t('saveSentence') : t('savePart');
     save.disabled = !part || saved;
+    shadow.textContent = t('shadow');
+    shadow.dir = WT.dir();
+    explain.textContent = t('explainAi');
+    explain.dir = WT.dir(); // the bar itself runs left to right
+    explain.disabled = !part;
+    if (ai.chat && part?.text !== ai.chat.about) { WT.stage.closeAi(ai); ai.chat = null; }
     stop.title = t('stopRepeat');
     stop.setAttribute('aria-label', t('stopRepeat'));
     band();
@@ -194,6 +210,7 @@
     if (what === 'clip') return;
     if (!state.range) {
       bar.hidden = true;
+      WT.stage.closeAi(ai);
       dragging = '';
       band();
       return;

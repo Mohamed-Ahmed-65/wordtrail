@@ -17,3 +17,5 @@ Required citations:
 Not kept here: `NGSLwithSFI-31K.xlsx` (3.6 MB, offered for research purposes on the NGSL page). It is used only to order the words of a level from most to least common. Download it from https://www.newgeneralservicelist.com/s/NGSLwithSFI-31K.xlsx to rebuild.
 
 The generated data is shared under CC BY-SA 4.0.
+
+`wordtrail/data/chunks.js` is not built from these: it is a list written for WordTrail, and its levels are estimates.

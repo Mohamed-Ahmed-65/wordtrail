@@ -1,10 +1,12 @@
 // Knows which video is playing, gets its sentences, and keeps playback and the views in step.
 (() => {
   const { subs, send } = globalThis.WT;
+  // Set by site.js before this file on a video that is not YouTube's: it answers what YouTube's page answers here.
+  const site = globalThis.WT.site;
 
   const state = {
     videoId: '', lines: [], source: '', status: 'waiting', index: -1, hideText: false, range: null, sheet: false, blank: -1, quiz: -1,
-    prefs: null, marks: {}, saved: new Set(), silent: [], bare: [], ai: false, streak: 0, due: 0,
+    prefs: null, marks: {}, saved: new Set(), memos: {}, found: null, silent: [], bare: [], ai: false, streak: 0, due: 0,
     focus: { right: {}, seen: [] } // tense focus: what was understood, and the sentences already asked about
   };
   const listeners = new Set();
@@ -24,24 +26,34 @@
   let counting = null; // the video those seconds belong to, for the history
   let details = null; // its name and channel, as the player gives them
   let english = ''; // the video the player says has English captions
+  let foreign = ''; // the video whose speech the player recognised as another language
+  let spoken = ''; // and the one whose speech it recognised as English
+  let spokenArabic = ''; // or in Arabic too, as when YouTube has dubbed an Arabic video into English
+  const ARABIC = /\p{Script=Arabic}/u;
   let inEnglish = false; // the seconds in hand are of an English video, so they may be written down
   let asked = 0; // when the player was last asked about them
   let lastTick = performance.now();
 
-  const videoId = () => (location.pathname === '/watch'
-    ? new URLSearchParams(location.search).get('v') || ''
-    : location.pathname.match(/^\/shorts\/([\w-]+)/)?.[1] || '');
+  const videoId = () => {
+    if (site) return site.videoId();
+    return location.pathname === '/watch'
+      ? new URLSearchParams(location.search).get('v') || ''
+      : location.pathname.match(/^\/shorts\/([\w-]+)/)?.[1] || '';
+  };
 
   function player() {
+    if (site) return site.player();
     if (location.pathname.startsWith('/shorts/')) {
       return document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player') || document.querySelector('#shorts-player');
     }
     return location.pathname === '/watch' ? document.querySelector('#movie_player') : null;
   }
-  const video = () => player()?.querySelector('video') || null;
+  const video = () => (site ? site.video() : player()?.querySelector('video') || null);
   const playing = () => { const v = video(); return Boolean(v && !v.paused && !v.ended); };
 
-  const pageTitle = () => document.title.replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/, '');
+  const pageTitle = () => (site ? site.title() : document.title.replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/, ''));
+  // Where a saved word leads back to.
+  const link = (time) => (site ? site.link(time) : `https://www.youtube.com/watch?v=${state.videoId}&t=${Math.floor(time)}s`);
 
   // Sends the seconds watched so far, with the video they were spent on. Until the video is known to be in
   // English they are only held: that answer often comes some seconds after it starts.
@@ -60,7 +72,7 @@
     asked = 0;
     stopClip();
     stopLoop();
-    Object.assign(state, { videoId: id, lines: [], source: '', status: 'waiting', index: -1, hideText: false, sheet: false, blank: -1, quiz: -1 });
+    Object.assign(state, { videoId: id, lines: [], source: '', status: site ? 'file' : 'waiting', index: -1, hideText: false, sheet: false, blank: -1, quiz: -1 });
     segment = null;
     pausedFor = -1;
     tried = {};
@@ -73,6 +85,15 @@
   }
 
   // ---- captions ----
+
+  // For a video that is not YouTube's, whoever has its sentences hands them over.
+  function setLines(lines) {
+    const id = videoId();
+    if (id !== state.videoId) reset(id);
+    Object.assign(state, { lines, source: lines.length ? 'track' : '', status: lines.length ? 'ready' : 'file', index: -1 });
+    emit('lines');
+    emit('line');
+  }
 
   let answerTracks = null;
   function askTracks() {
@@ -93,11 +114,12 @@
     }
   }
 
-  async function fetchTrack(from, { lang, kind = '', tlang = '' }) {
+  async function fetchTrack(from, { lang, kind = '', name = '', tlang = '' }) {
     const url = new URL(from);
     for (const name of ['kind', 'name', 'tlang']) url.searchParams.delete(name);
     url.searchParams.set('lang', lang);
     url.searchParams.set('fmt', 'json3');
+    if (name) url.searchParams.set('name', name);
     if (kind) url.searchParams.set('kind', kind);
     if (tlang) url.searchParams.set('tlang', tlang);
     const response = await fetch(url);
@@ -121,14 +143,14 @@
       let json = null;
       if (isEnglish && !writtenIsBetter && u.searchParams.get('fmt') === 'json3') json = JSON.parse(body);
       else if (english) json = await fetchTrack(u, english);
-      else if (isEnglish) json = await fetchTrack(u, { lang, kind });
+      else if (isEnglish) json = await fetchTrack(u, { lang, kind, name: u.searchParams.get('name') || '' });
       if (state.videoId !== id) return;
       const lines = json ? subs.sentences(json) : [];
       if (!lines.length) {
         if (tracks.length && !english) { state.status = 'none'; emit('status'); }
         return;
       }
-      captured = { url: u, english: english || { lang, kind } };
+      captured = { url: u, english: english || { lang, kind, name: u.searchParams.get('name') || '' } };
       Object.assign(state, { lines, source: 'track', status: 'ready', index: -1 });
       emit('lines');
       sharpen(lines, id);
@@ -161,7 +183,7 @@
     const native = state.prefs.native;
     const written = tracks.find((t) => t.lang.split('-')[0] === native.split('-')[0] && t.kind !== 'asr');
     try {
-      const json = await fetchTrack(captured.url, written ? { lang: written.lang } : { ...captured.english, tlang: native });
+      const json = await fetchTrack(captured.url, written || { ...captured.english, tlang: native });
       if (state.videoId !== id) return;
       subs.addTranslation(state.lines, json);
       emit('lines');
@@ -171,22 +193,28 @@
   }
 
   window.addEventListener('message', (event) => {
-    if (event.source !== window) return;
+    if (site || event.source !== window) return; // only YouTube's page has anything to tell us
     if (event.data?.source === 'wordtrail-captions') onCaptions(event.data);
     if (event.data?.source === 'wordtrail-tracks' && event.data.video === state.videoId) {
       details = { video: event.data.video, title: String(event.data.title || ''), channel: String(event.data.channel || '') };
       if (event.data.tracks?.some((t) => String(t.lang).startsWith('en'))) english = event.data.video;
+      // YouTube's own speech recognition tells what language is being spoken. English subtitles on an Arabic
+      // video do not make it English listening.
+      const heard = (event.data.tracks || []).filter((t) => t.kind === 'asr');
+      if (heard.some((t) => String(t.lang).startsWith('ar'))) spokenArabic = event.data.video;
+      if (heard.some((t) => String(t.lang).startsWith('en'))) spoken = event.data.video;
+      else if (heard.length) foreign = event.data.video;
       answerTracks?.(event.data.tracks || []);
     }
   });
 
   function wantCaptions(age) {
     if (state.source === 'track') return;
-    if (age > 1500 && !tried.ask) { tried.ask = true; window.postMessage({ source: 'wordtrail-ask' }, location.origin); }
+    if (age > 300 && !tried.ask) { tried.ask = true; window.postMessage({ source: 'wordtrail-ask' }, location.origin); }
     const button = player()?.querySelector('.ytp-subtitles-button');
     if (!state.prefs.autoCaptions || !button) return;
     const off = button.getAttribute('aria-pressed') === 'false';
-    if (age > 2000 && off && !tried.on) { tried.on = true; button.click(); }
+    if (age > 900 && off && !tried.on) { tried.on = true; button.click(); }
     // Captions were already on but we saw no file: switch them off and on so the player loads it again.
     else if (age > 5000 && !off && !tried.again && !state.lines.length) {
       tried.again = true;
@@ -197,10 +225,14 @@
 
   // Fallback when no caption file arrives: collect the lines as they appear on screen.
   function readScreen(time) {
-    const rows = [...(player()?.querySelectorAll('.ytp-caption-window-container .caption-visual-line') || [])]
-      .map((row) => row.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const rows = [...(player()?.querySelectorAll('.ytp-caption-window-container .caption-window') || [])]
+      .filter((box) => !box.querySelector('svg')) // YouTube's own notice ("Click ⚙ for settings"), not speech
+      .flatMap((box) => [...box.querySelectorAll('.caption-visual-line')])
+      .map((row) => row.textContent.replace(/[♪♫]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
     if (!rows.length) return;
     const text = rows.join(' ');
+    // Only English is read: an Arabic video's captions are not lines to learn from, and its time is not counted.
+    if ((text.match(/[A-Za-z]/g) || []).length < (text.match(/\p{L}/gu) || []).length * 0.6) return;
     let line = state.lines.find((l) => Math.abs(l.start - time) < 6 && (text.startsWith(l.text) || l.text.includes(text)));
     let changed = false;
     if (!line) {
@@ -364,10 +396,10 @@
     const back = segment?.was ? segment.back : v.currentTime;
     const was = segment?.was || { muted: v.muted, volume: v.volume, rate: v.playbackRate };
     segment = { start, end, back, was };
+    v.playbackRate = rate || was.rate;
+    v.currentTime = start; // moved before the sound is let through, so nothing from here is heard
     v.muted = false;
     if (!v.volume) v.volume = 0.6;
-    v.playbackRate = rate || was.rate;
-    v.currentTime = start;
     play(v);
     emit('clip');
     watch();
@@ -380,6 +412,7 @@
     if (!v || !(b > a)) return;
     stopClip();
     const old = state.range;
+    globalThis.WT.found('loop');
     state.range = { a, b, rate: rate ?? old?.rate ?? 1, laps: old && old.a === a && old.b === b ? old.laps : 0, before: old?.before ?? v.playbackRate };
     if (rate !== undefined || !old) v.playbackRate = state.range.rate * (old ? 1 : state.range.before);
     if (seek) v.currentTime = a;
@@ -477,8 +510,7 @@
     const said = new Set(subs.wordsIn(line.text));
     for (const word of state.bare.filter((w) => said.has(subs.normalize(w)))) {
       state.bare = state.bare.filter((w) => w !== word);
-      const url = `https://www.youtube.com/watch?v=${state.videoId}&t=${Math.floor(line.start)}s`;
-      send({ type: 'giveContext', word, sentence: line.text, translation: line.translation || '', url, time: line.start })
+      send({ type: 'giveContext', word, sentence: line.text, translation: line.translation || '', url: link(line.start), time: line.start })
         .catch((e) => console.warn('WordTrail', e));
     }
   }
@@ -495,17 +527,21 @@
     if (!id || !v || !state.prefs.enabled || player().classList.contains('ad-showing')) return;
 
     const age = now - opened;
-    wantCaptions(age);
+    if (!site) wantCaptions(age);
     const time = v.currentTime;
-    if (state.source !== 'track' && age > 6000) readScreen(time);
+    if (!site && state.source !== 'track' && age > 6000) readScreen(time);
     if (!state.lines.length && age > 14000 && state.status === 'waiting') { state.status = 'none'; emit('status'); }
 
     // Having English captions is enough, whether or not they are switched on or have arrived.
-    inEnglish ||= state.lines.length > 0 || english === id;
+    // With nothing heard to go by (a recitation, a song), an Arabic name or channel says it is Arabic, whatever
+    // subtitles it has.
+    const said = details?.video === id ? details : null;
+    const arabic = (spoken !== id || spokenArabic === id) && ARABIC.test(`${said?.title || pageTitle()} ${said?.channel || ''}`);
+    inEnglish = foreign !== id && !arabic && (inEnglish || state.lines.length > 0 || english === id);
     if (playing()) {
       if (!inEnglish && age > 3000 && age < 60000 && now - asked > 3000) { asked = now; window.postMessage({ source: 'wordtrail-ask' }, location.origin); }
       const known = details?.video === id ? details : null;
-      counting = { video: id, title: known?.title || pageTitle(), channel: known?.channel || '', at: Math.floor(time) };
+      counting = { video: id, title: known?.title || pageTitle(), channel: known?.channel || '', at: Math.floor(time), from: site?.kind() };
       watched += elapsed;
       if (watched >= 10) flushWatched();
     }
@@ -542,9 +578,12 @@
     // Not ahead where a sentence is held at its end or a phrase repeats: the next line must not slip in first.
     const early = holds || state.range ? 0 : AHEAD * v.playbackRate;
     let index = subs.lineAt(state.lines, time + early);
+    // A line that came up a moment early stays up when the early start stops counting: it must not flicker back.
+    const shown = state.lines[state.index];
+    if (!early && shown && index === state.index - 1 && time >= shown.start - 0.06 - AHEAD * v.playbackRate) index = state.index;
     if (index >= 0 && time > state.lines[index].end + 2) index = -1;
     if (index !== state.index) { state.index = index; emit('line'); giveContext(state.lines[index]); }
-    const next = state.lines[subs.lineAt(state.lines, time + early) + 1];
+    const next = state.lines[Math.max(subs.lineAt(state.lines, time + early), index) + 1];
     // (lineAt itself counts a line as begun 0.05 early.)
     const wait = next && playing() ? ((next.start - 0.05 - early - time) / v.playbackRate) * 1000 : Infinity;
     if (wait < 100) soon = setTimeout(() => { if (video() === v && state.prefs.enabled) followLine(v); }, Math.max(4, wait + 2));
@@ -563,7 +602,7 @@
     }
     const native = state.prefs?.native;
     Object.assign(state, {
-      prefs: data.prefs, marks: data.marks, saved: new Set(data.saved), silent: data.silent || [], bare: data.bare || [], ai: data.ai, streak: data.streak, due: data.due, focus: data.focus
+      prefs: data.prefs, marks: data.marks, saved: new Set(data.saved), memos: data.memos || {}, found: data.found || {}, silent: data.silent || [], bare: data.bare || [], ai: data.ai, streak: data.streak, due: data.due, focus: data.focus
     });
     globalThis.WT.setLang(data.prefs.help === 'en' ? 'en' : data.prefs.uiLang);
     subs.setLevel(data.prefs.level);
@@ -596,7 +635,7 @@
   document.addEventListener('keydown', (event) => {
     const action = KEYS[event.code];
     if (!action || !state.prefs?.enabled || !state.videoId || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    const target = event.composedPath()[0];
+    const target = globalThis.WT.inside(event.composedPath()[0]);
     if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -611,7 +650,7 @@
   });
 
   globalThis.WT.app = {
-    state, on: (fn) => listeners.add(fn), emit, player, video, playing, playLine, step,
+    state, on: (fn) => listeners.add(fn), emit, player, video, playing, playLine, step, link, setLines,
     playClip, stopClip, capture, clipping: () => Boolean(segment?.was), capturing: () => Boolean(segment?.tape),
     resumeAfterCapture: () => { if (segment?.tape) segment.resume = true; },
     // Something opened over the video while recording: finish, then stay paused. Says whether it was going to play on.

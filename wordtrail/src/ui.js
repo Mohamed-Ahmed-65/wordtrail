@@ -20,6 +20,7 @@
     pause: 'M7 5h3v14H7zM14 5h3v14h-3z', translate: 'M12.9 15.1 10.4 12.6c1.7-1.9 3-4.1 3.8-6.5H17V4h-7V2H8v2H1v2h11.2a14 14 0 0 1-3.2 5.4 14 14 0 0 1-2.3-3.3h-2a16 16 0 0 0 3 4.5L.9 17.6 2.3 19l5-5 3.1 3.1zM18.5 10h-2L12 22h2l1.1-3h4.8l1.1 3h2zm-2.6 7 1.6-4.3 1.6 4.3z',
     panel: 'M3 4h18v16H3zm2 2v12h8V6zm10 0v12h4V6z', close: 'M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z',
     sound: 'M3 9v6h4l5 5V4L7 9zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z',
+    headphones: 'M12 3a9 9 0 0 0-9 9v7a2 2 0 0 0 2 2h3v-8H5v-1a7 7 0 0 1 14 0v1h-3v8h3a2 2 0 0 0 2-2v-7a9 9 0 0 0-9-9z',
     flame: 'M13.5 1s.7 2.6.7 4.7c0 2-1.3 3.6-3.3 3.6S7.4 7.7 7.4 5.7v-.4C5.4 7.6 4 10.8 4 14a8 8 0 0 0 16 0c0-5.4-2.6-10.2-6.5-13z',
     cards: 'M8 4h11a2 2 0 0 1 2 2v10h-2V6H8zM3 9a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z',
     older: 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z',
@@ -27,9 +28,13 @@
     book: 'M4 4a2 2 0 0 1 2-2h13v17H6.5a1 1 0 0 0 0 2H19v1H6a2 2 0 0 1-2-2zm4 3v2h7V7z',
     ask: 'M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM7 9h10v2H7zm0-3h10v2H7zm0 6h7v2H7z',
     grammar: 'M12.45 16h2.09L9.43 3H7.57L2.46 16h2.09l1.12-3h5.64zm-6.02-5L8.5 5.48 10.57 11zm15.16.59-8.09 8.09L9.83 16l-1.41 1.41 5.09 5.09L23 13z',
+    film: 'M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4z',
     bookmark: 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z',
     check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z', plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
     grip: 'M9 4h2v2H9zm4 0h2v2h-2zM9 11h2v2H9zm4 0h2v2h-2zM9 18h2v2H9zm4 0h2v2h-2z',
+    trash: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z',
+    flip: 'M12 6v3l4-4-4-4v3a8 8 0 0 0-8 8c0 1.57.46 3.03 1.24 4.26L6.7 14.8A5.87 5.87 0 0 1 6 12a6 6 0 0 1 6-6zm6.76 1.74L17.3 9.2A5.9 5.9 0 0 1 18 12a6 6 0 0 1-6 6v-3l-4 4 4 4v-3a8 8 0 0 0 8-8c0-1.57-.46-3.03-1.24-4.26z',
+    mic: 'M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72z',
     pen: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z',
     school: 'M12 3 1 9l11 6 9-4.91V17h2V9zM5 13.18v4L12 21l7-3.82v-4L12 17z',
     timer: 'M9 1h6v2H9zm2 13h2V8h-2zm8-6.6 1.4-1.4-1.4-1.4-1.4 1.4A9 9 0 1 0 19 7.4zM12 20a7 7 0 1 1 0-14 7 7 0 0 1 0 14z',
@@ -146,15 +151,23 @@
   }
 
   // A shadow root keeps our styles and YouTube's apart, and keeps typing away from YouTube's shortcuts.
+  const roots = new WeakMap(); // host -> its root: a closed one cannot be asked for from outside
   function shadow(id, ...sheets) {
     const host = el('div', { id });
-    const root = host.attachShadow({ mode: 'open' });
-    for (const sheet of ['theme', ...sheets]) root.append(el('link', { rel: 'stylesheet', href: chrome.runtime.getURL(`css/${sheet}.css`) }));
+    // On a page of someone else's (WT.css is handed in there) the root is closed, so the page cannot read the learner's words,
+    // and the styles come as text: the page is given no address of ours to load.
+    const root = host.attachShadow({ mode: WT.css ? 'closed' : 'open' });
+    for (const sheet of ['theme', ...sheets]) {
+      root.append(WT.css ? el('style', { textContent: WT.css[sheet] }) : el('link', { rel: 'stylesheet', href: chrome.runtime.getURL(`css/${sheet}.css`) }));
+    }
     for (const type of ['keydown', 'keyup', 'keypress', 'click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'wheel', 'contextmenu']) {
       host.addEventListener(type, (e) => e.stopPropagation());
     }
+    roots.set(host, root);
     return { host, root };
   }
+  // What really has the keyboard, when an event only names one of our hosts.
+  const inside = (node) => { while (roots.get(node)?.activeElement) node = roots.get(node).activeElement; return node; };
 
   // Each theme: its hue, the hue for "new to you", and how strong the colour is (1 is the soft one).
   // css/theme.css turns them into every colour.
@@ -182,5 +195,13 @@
   // 'auto' follows whatever is around: the system, or YouTube.
   const isDark = (appearance, auto) => appearance === 'dark' || (appearance !== 'light' && auto);
 
-  Object.assign(WT, { el, icon, iconButton, send, words, speak, voices, setVoice, shadow, paint, swatches, isDark, THEMES });
+  // What the learner has tried or been shown, for the "discover" list on the home page. Said once a page.
+  const told = new Set();
+  function found(key) {
+    if (told.has(key)) return;
+    told.add(key);
+    send({ type: 'found', key }).catch(() => told.delete(key));
+  }
+
+  Object.assign(WT, { found, el, icon, iconButton, send, words, speak, voices, setVoice, shadow, inside, paint, swatches, isDark, THEMES });
 })();

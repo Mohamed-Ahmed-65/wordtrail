@@ -105,8 +105,10 @@
         ? event.segs.map((s) => [s.utf8, start + (s.tOffsetMs || 0) / 1000])
         : [[event.segs.map((s) => s.utf8).join(''), start]];
       for (const [raw, at] of parts) {
-        const text = String(raw || '').replace(/\s+/g, ' ').replace(/^\s*(>>|-)\s*/, '').trim();
-        if (text) out.push({ text, start: at, end: Math.max(end, at + 0.3), byWord });
+        // Song lyrics are written between notes. The notes go and the words stay; each such caption is a line.
+        const sung = /[♪♫]/.test(raw || '');
+        const text = String(raw || '').replace(/[♪♫]+/g, ' ').replace(/\s+/g, ' ').replace(/^\s*(>>|-)\s*/, '').trim();
+        if (text) out.push({ text, start: at, end: Math.max(end, at + 0.3), byWord, sung: sung && !byWord });
       }
     }
     out.sort((a, b) => a.start - b.start);
@@ -133,7 +135,8 @@
       ends: list.flatMap((p, i) => (p.byWord ? [list[i + 1]?.start ?? p.end] : p.text.split(' ').map(() => undefined))) });
     const flush = () => { if (group.length) emit(group); group = []; };
     for (const piece of pieces(json)) {
-      if (/^[[(♪][^\])]*[\])♪]$/.test(piece.text)) { flush(); continue; } // (Laughter), [Music]
+      if (/^[[(][^\])]*[\])]$/.test(piece.text)) { flush(); continue; } // (Laughter), [Music]
+      if (piece.sung) flush();
       const last = group[group.length - 1];
       // A silence ends the sentence. Word timings hide it in the end time, so compare the starts too.
       if (last && (piece.start - last.end > 1.5 || (piece.byWord && piece.start - last.start > 1.6 && size(group) >= 3))) flush();
@@ -150,7 +153,7 @@
         group = group.slice(cut);
       }
       group.push(piece);
-      if (SENTENCE_END.test(piece.text) || (size(group) >= 11 && /[,;:]$/.test(piece.text))) flush();
+      if (piece.sung || SENTENCE_END.test(piece.text) || (size(group) >= 11 && /[,;:]$/.test(piece.text))) flush();
     }
     flush();
     return lines;
@@ -301,8 +304,12 @@
     if (at === undefined) return { start: line.start, end: line.end };
     const next = line.times[i + 1] ?? line.end;
     const long = longest(line.text.split(' ')[i]);
-    // A real time runs slightly ahead of the voice: a little room before it, more after.
-    if (line.ends?.[i] !== undefined) return { start: Math.max(0, at - 0.03), end: Math.min(line.ends[i] + 0.1, at + long + 0.08) };
+    // Real times sit within a few hundredths of the voice, so the sound stops where the next word begins:
+    // anything more is the start of that word.
+    if (line.ends?.[i] !== undefined) return { start: Math.max(0, at - 0.03), end: Math.min(line.ends[i] + 0.02, at + long + 0.08) };
+    // A word the speech recognition missed, among words it heard: placed between them, with little room to spare.
+    if (line.ends?.some((end) => end !== undefined)) return { start: Math.max(0, at - 0.1), end: Math.min(Math.max(next, at + 0.25), at + long) + 0.08 };
+    // Only estimates: a wider stretch, so that the word is in it.
     return { start: Math.max(0, at - 0.35), end: Math.min(Math.max(next, at + 0.3), at + long) + 0.35 };
   }
 
@@ -326,6 +333,29 @@
     return Math.abs(shift) >= 1 && found >= 8 && found >= sample.length * 0.6 && inStep(0) < found / 2 ? shift : 0;
   }
 
+  // Sentences cut by us out of automatic captions, which time every word.
+  const byWord = (line) => !line.caption && Boolean(line.ends?.some((end) => end !== undefined));
+
+  // The translation of automatic captions comes in their chunks, not in our sentences: one chunk often holds
+  // the end of a sentence and the start of the next. Its words are shared out as the English words said during
+  // it are: so many in this sentence, so many in that one. False when it does not reach into two.
+  function shareOut(lines, parts, piece) {
+    const said = lines.map((line) => (byWord(line) ? line.times.filter((at) => at >= piece.start - 0.05 && at < piece.end - 0.05).length : 0));
+    const total = said.reduce((sum, n) => sum + n, 0);
+    if (said.filter(Boolean).length < 2) return false;
+    const words = piece.text.split(' ');
+    let seen = 0;
+    let from = 0;
+    said.forEach((n, i) => {
+      if (!n) return;
+      seen += n;
+      const to = Math.round((words.length * seen) / total);
+      if (to > from) parts[i].push(words.slice(from, to).join(' '));
+      from = to;
+    });
+    return true;
+  }
+
   // Gives each sentence the translated captions that overlap it in time the most.
   function addTranslation(lines, json) {
     const shown = lines.map((line) => line.caption || line); // the times it was written against
@@ -336,6 +366,7 @@
     if (shift) translated = translated.map((p) => ({ ...p, start: p.start + shift, end: p.end + shift })).filter((p) => p.start > shown[0].start - 1);
     let first = 0;
     for (const piece of translated) {
+      if (shareOut(lines, parts, piece)) continue;
       while (first < shown.length - 1 && shown[first].end <= piece.start) first++;
       let best = -1;
       let most = 0;
@@ -345,7 +376,7 @@
       }
       if (best >= 0) parts[best].push(piece.text);
     }
-    lines.forEach((line, i) => { line.translation = parts[i].join(' '); });
+    lines.forEach((line, i) => { line.translation = parts[i].join(' '); delete line.matched; }); // a new language is matched anew
     return lines;
   }
 
@@ -361,23 +392,35 @@
     return found;
   }
 
-  // Which expected words the learner got, keeping order (longest common run).
+  // Two ways of writing the same words: "gonna" is "going to", "I'm" is "I am", "5" is "five".
+  const SAME = {
+    gonna: 'going to', wanna: 'want to', gotta: 'got to', kinda: 'kind of', sorta: 'sort of', outta: 'out of', lemme: 'let me', gimme: 'give me', dunno: 'do not know',
+    cannot: 'can not', "can't": 'can not', "won't": 'will not', "i'm": 'i am', "let's": 'let us', "it's": 'it is', "that's": 'that is', "there's": 'there is', "what's": 'what is', "he's": 'he is', "she's": 'she is', ok: 'okay'
+  };
+  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((word, n) => { SAME[word] = String(n); });
+  'thirty forty fifty sixty seventy eighty ninety'.split(' ').forEach((word, n) => { SAME[word] = String(30 + 10 * n); });
+  const spelled = (word) => (SAME[word] || word.replace(/n't$/, ' not').replace(/'re$/, ' are').replace(/'ve$/, ' have').replace(/'ll$/, ' will')).split(' ');
+  const saidIn = (text) => (String(text).match(/[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}]+)*/gu) || []).map(normalize);
+
+  // Which expected words the learner got, keeping order (longest common run). `extra` counts what they added.
   function compare(expected, typed) {
-    const want = wordsIn(expected);
-    const got = wordsIn(typed);
+    const words = saidIn(expected);
+    const owner = []; // for each piece of an expected word, which word it came from
+    const want = words.flatMap((word, n) => spelled(word).map((piece) => { owner.push(n); return piece; }));
+    const got = saidIn(typed).flatMap(spelled);
     const table = Array.from({ length: want.length + 1 }, () => new Array(got.length + 1).fill(0));
     for (let i = want.length - 1; i >= 0; i--) {
       for (let j = got.length - 1; j >= 0; j--) {
         table[i][j] = want[i] === got[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
       }
     }
-    const marked = [];
+    const marked = words.map((word) => ({ word, hit: true }));
     for (let i = 0, j = 0; i < want.length;) {
-      if (want[i] === got[j]) { marked.push({ word: want[i], hit: true }); i++; j++; }
+      if (want[i] === got[j]) { i++; j++; }
       else if (j < got.length && table[i][j + 1] >= table[i + 1][j]) j++;
-      else { marked.push({ word: want[i], hit: false }); i++; }
+      else { marked[owner[i]].hit = false; i++; }
     }
-    return { marked, hits: table[0][0], total: want.length };
+    return { marked, hits: marked.filter((m) => m.hit).length, total: words.length, extra: got.length - table[0][0] };
   }
 
   // How much of this video the learner is likely to follow, and which words are new.

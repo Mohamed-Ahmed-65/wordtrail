@@ -51,7 +51,9 @@ async function setMarks(list, status) {
 }
 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-const youtube = (url) => (/^https:\/\/www\.youtube\.com\//.test(url) ? url : '');
+// A word leads back to YouTube or to our own player, and nowhere else.
+const youtube = (url) => (typeof url === 'string' && (/^https:\/\/www\.youtube\.com\//.test(url)
+  || url.startsWith(`${globalThis.chrome?.runtime?.getURL?.('player.html')}#`)) ? url : '');
 
 export const count = (field, amount) => inTurn(() => addToDay(field, amount));
 
@@ -116,7 +118,7 @@ export const addTime = ({ date, minutes, seconds, kind, title, url, poster }) =>
 export const timer = () => read('timer', null);
 export const setTimer = (value) => inTurn(() => chrome.storage.local.set({ timer: value }));
 
-export const watched = ({ seconds, video, title, channel, at }) => inTurn(async () => {
+export const watched = ({ seconds, video, title, channel, at, from }) => inTurn(async () => {
   await addToDay('watched', seconds);
   if (!seconds || !videoIdOk(video)) return;
   const all = await watch();
@@ -124,9 +126,23 @@ export const watched = ({ seconds, video, title, channel, at }) => inTurn(async 
   const entry = day[video] || { seconds: 0, first: Date.now() };
   day[video] = {
     ...entry, seconds: entry.seconds + seconds, last: Date.now(), at: Math.max(0, Math.floor(at) || 0),
-    title: short(title, 200) || entry.title || '', channel: short(channel, 100) || entry.channel || ''
+    title: short(title, 200) || entry.title || '', channel: short(channel, 100) || entry.channel || '',
+    ...(from === 'file' || from === 'page' ? { from } : {}) // not a YouTube video: no thumbnail, no address there
   };
   await chrome.storage.local.set({ watch: all });
+});
+
+// What was settled for a film of your own: how far its subtitles are out, and where you stopped.
+export const film = async (id) => (await read('films', {}))[id] || null;
+export const setFilm = (id, patch) => inTurn(async () => {
+  if (!videoIdOk(id)) return;
+  const all = await read('films', {});
+  const next = { ...all[id], seen: Date.now() };
+  for (const key of ['offset', 'scale', 'at']) if (Number.isFinite(patch?.[key])) next[key] = patch[key];
+  if (typeof patch?.byHand === 'boolean') next.byHand = patch.byHand;
+  all[id] = next;
+  const kept = Object.entries(all).sort((a, b) => b[1].seen - a[1].seen).slice(0, 100);
+  await chrome.storage.local.set({ films: Object.fromEntries(kept) });
 });
 
 // Takes one video out of one day, and its time out of that day's total.
@@ -142,6 +158,36 @@ export const forgetVideo = (date, video) => inTurn(async () => {
 });
 export const mark = (list, status) => inTurn(() => setMarks(list, status));
 
+// Features already tried, and tours already seen: { name: when }. `on: false` forgets one.
+export const found = async () => (await chrome.storage.local.get('found')).found || {};
+export const find = (key, on = true) => inTurn(async () => {
+  const all = await found();
+  if (Boolean(all[key]) === on) return;
+  if (on) all[key] = Date.now();
+  else delete all[key];
+  await chrome.storage.local.set({ found: all });
+});
+
+// What the learner wrote over a card stays, whatever the dictionary or the AI says later.
+const EDITABLE = ['meaning', 'definition'];
+const keepEdits = (entry, card) => (entry.edited?.length ? { ...card, ...Object.fromEntries(entry.edited.map((key) => [key, entry.card?.[key] || ''])) } : card);
+
+export const editWord = ({ word, meaning, definition, memo }) => inTurn(async () => {
+  const list = await words();
+  const entry = list.find((w) => same(w.word, String(word)));
+  if (!entry) return;
+  for (const [key, value] of Object.entries({ meaning, definition })) {
+    if (typeof value !== 'string') continue;
+    entry.card = { ...entry.card, [key]: value.trim().slice(0, 300) };
+    entry.edited = [...new Set([...(entry.edited || []), key])];
+  }
+  if (typeof memo === 'string') {
+    if (memo.trim()) entry.memo = memo.trim().slice(0, 500);
+    else delete entry.memo;
+  }
+  await chrome.storage.local.set({ words: list });
+});
+
 // A chunk is a whole sentence or a phrase, learned as one piece: it has its own cards and no word mark.
 export const saveWord = ({ word, sentence = '', translation = '', card = null, url = '', time = 0, chunk = false, tense = null }) => inTurn(async () => {
   url = youtube(url);
@@ -149,7 +195,7 @@ export const saveWord = ({ word, sentence = '', translation = '', card = null, u
   const list = await words();
   const old = list.find((w) => same(w.word, word));
   const entry = old
-    ? { ...old, ...form, sentence: sentence || old.sentence, translation: translation || old.translation, card: card || old.card, url: url || old.url, time: time || old.time }
+    ? { ...old, ...form, sentence: sentence || old.sentence, translation: translation || old.translation, card: card ? keepEdits(old, card) : old.card, url: url || old.url, time: time || old.time }
     : upgrade({ word, sentence, translation, card, url, time, ...(chunk ? { chunk: true } : {}), ...form, created: Date.now() });
   await chrome.storage.local.set({ words: [entry, ...list.filter((w) => w !== old)] });
   if (!old) {
@@ -217,8 +263,8 @@ export const savePlacement = (result) => inTurn(() => chrome.storage.local.set({
 export const fillCard = (word, card) => inTurn(async () => {
   const list = await words();
   const entry = list.find((w) => same(w.word, String(word)));
-  if (!entry || entry.card) return;
-  entry.card = card;
+  if (!entry || Object.keys(card).every((field) => entry.card?.[field])) return;
+  entry.card = { ...card, ...entry.card }; // only what is not there yet
   await chrome.storage.local.set({ words: list });
 });
 
@@ -226,7 +272,7 @@ export const setCard = (word, card) => inTurn(async () => {
   const list = await words();
   const entry = list.find((w) => same(w.word, word));
   if (!entry) return;
-  entry.card = card;
+  entry.card = keepEdits(entry, card);
   await chrome.storage.local.set({ words: list });
 });
 
@@ -278,7 +324,7 @@ export async function backup() {
 // Everything in one file, the secret keys too: for moving to another computer. The backup above stays free of keys.
 // `page` is what the app's pages keep for themselves (how the day card looks, and one's own photo behind it).
 export async function backupAll(page = {}) {
-  const stored = await chrome.storage.local.get(['settings', 'screenKeys', 'cache', 'timer', 'said']);
+  const stored = await chrome.storage.local.get(['settings', 'screenKeys', 'films', 'cache', 'timer', 'said']);
   const spoken = await chrome.storage.local.get((stored.said || []).map((word) => `say:${word}`));
   return { ...await backup(), everything: { ...stored, spoken, page } };
 }
@@ -312,7 +358,7 @@ function withSettings(mine = {}, theirs) {
 
 // The rest of a whole-everything file, filling only what this browser does not have.
 async function restoreEverything(theirs, saved) {
-  const mine = await chrome.storage.local.get(['settings', 'screenKeys', 'cache', 'timer', 'said']);
+  const mine = await chrome.storage.local.get(['settings', 'screenKeys', 'films', 'cache', 'timer', 'said']);
   const next = {};
   if (theirs.settings) next.settings = withSettings(mine.settings, object(theirs.settings));
 
@@ -321,6 +367,14 @@ async function restoreEverything(theirs, saved) {
     if (/^\w{1,20}$/.test(name) && !screenKeys[name] && secret(value)) screenKeys[name] = secret(value);
   }
   next.screenKeys = screenKeys;
+
+  const films = { ...mine.films };
+  for (const [id, film] of Object.entries(object(theirs.films))) {
+    if (!videoIdOk(id) || films[id]) continue;
+    films[id] = { seen: finite(film?.seen) ? film.seen : 0, ...(typeof film?.byHand === 'boolean' ? { byHand: film.byHand } : {}) };
+    for (const key of ['offset', 'scale', 'at']) if (finite(film?.[key])) films[id][key] = film[key];
+  }
+  next.films = films;
 
   // Answers already paid for, so they are not asked for again. Those from here are the newer ones.
   next.cache = Object.fromEntries(Object.entries({ ...object(theirs.cache), ...mine.cache }).slice(-400));
@@ -352,53 +406,108 @@ const tested = (p) => (p && /^[ABC][12]$/.test(p.level)
     ...(p.scores && typeof p.scores === 'object' ? { scores: Object.fromEntries(Object.entries(p.scores).filter(([, v]) => finite(v))) } : {}) }
   : null);
 
+// A word as a backup file has it, keeping only what has the expected shape.
+function readWord(w) {
+  const base = upgrade({ word: w.word, created: finite(w.created) ? w.created : Date.now() });
+  for (const type of TYPES) if (goodCard(w.cards?.[type])) base.cards[type] = w.cards[type];
+  const card = w.card && typeof w.card === 'object'
+    ? Object.fromEntries(Object.entries(w.card).filter(([, v]) => typeof v === 'string')) : null;
+  // A film word leads back to our own player, whose address differs from one install to the next.
+  const here = globalThis.chrome?.runtime?.getURL?.('player.html');
+  const url = youtube(typeof w.url === 'string' && here ? w.url.replace(/^chrome-extension:\/\/[a-p]{32}\/player\.html(?=#)/, here) : w.url);
+  const edited = Array.isArray(w.edited) ? EDITABLE.filter((key) => w.edited.includes(key)) : [];
+  return { ...base, ...(text(w.memo) ? { memo: w.memo.slice(0, 500) } : {}), ...(edited.length ? { edited } : {}), ...(w.chunk === true ? { chunk: true } : {}), ...(tenseOf(w.tense) ? { tense: tenseOf(w.tense) } : {}), card, url, sentence: text(w.sentence), translation: text(w.translation), time: finite(w.time) ? w.time : 0 };
+}
+
+// A word both have: the card reviewed most recently wins, and whatever is missing here is filled in.
+// Says whether anything changed, and whether the file was further along.
+function mergeWord(mine, theirs) {
+  let changed = false;
+  let ahead = false;
+  for (const type of TYPES) {
+    if ((theirs.cards[type].last_review || 0) > (mine.cards[type].last_review || 0)) {
+      mine.cards[type] = theirs.cards[type];
+      changed = ahead = true;
+    }
+  }
+  for (const key of theirs.edited || []) {
+    if (mine.edited?.includes(key)) continue;
+    mine.card = { ...mine.card, [key]: theirs.card?.[key] || '' };
+    mine.edited = [...(mine.edited || []), key];
+    changed = true;
+  }
+  for (const key of ['sentence', 'translation', 'url', 'time', 'tense', 'memo']) {
+    if (!mine[key] && theirs[key]) { mine[key] = theirs[key]; changed = true; }
+  }
+  for (const [key, value] of Object.entries(theirs.card || {})) {
+    if (value && !mine.card?.[key]) { mine.card = { ...mine.card, [key]: value }; changed = true; }
+  }
+  if (theirs.created < mine.created) { mine.created = theirs.created; changed = true; }
+  return { changed, ahead };
+}
+
 // A backup is a file anyone could have edited: keep only what has the expected shape. Nothing already saved is lost.
-export const restore = (data) => inTurn(async () => {
+// `preferFile` takes the file's level test over this browser's. Says what was brought in.
+export const restore = (data, { preferFile = false } = {}) => inTurn(async () => {
   if (data?.app !== 'wordtrail' || !Array.isArray(data.words)) throw new Error('This is not a WordTrail backup.');
   const list = await words();
-  const have = new Set(list.map((w) => w.word.toLowerCase()));
-  const fresh = data.words.filter((w) => {
-    const id = text(w?.word).toLowerCase();
-    if (!id || have.has(id)) return false;
-    return Boolean(have.add(id)); // the same word twice in the file is one word
-  });
-  const added = fresh.map((w) => {
-    const base = upgrade({ word: w.word, created: finite(w.created) ? w.created : Date.now() });
-    for (const type of TYPES) if (goodCard(w.cards?.[type])) base.cards[type] = w.cards[type];
-    const card = w.card && typeof w.card === 'object'
-      ? Object.fromEntries(Object.entries(w.card).filter(([, v]) => typeof v === 'string')) : null;
-    const url = youtube(w.url);
-    return { ...base, ...(w.chunk === true ? { chunk: true } : {}), ...(tenseOf(w.tense) ? { tense: tenseOf(w.tense) } : {}), card, url, sentence: text(w.sentence), translation: text(w.translation), time: finite(w.time) ? w.time : 0 };
-  });
+  const have = new Map(list.map((w) => [w.word.toLowerCase(), w]));
+  const done = new Set(); // the same word twice in the file is one word
+  const added = [];
+  const ahead = new Set();
   const sounds = {};
-  for (const entry of added) {
-    const clip = data.audio && Object.hasOwn(data.audio, entry.word) ? data.audio[entry.word] : null;
-    if (!goodAudio(clip?.audio)) continue;
-    entry.audio = data.words.find((w) => w?.word === entry.word).audio === AUDIO ? AUDIO : true;
-    sounds[soundKey(entry.word)] = { audio: clip.audio, from: seconds(clip.from), to: seconds(clip.to) };
+  let updated = 0;
+  for (const raw of data.words) {
+    const id = text(raw?.word).toLowerCase();
+    if (!id || done.has(id)) continue;
+    done.add(id);
+    const theirs = readWord(raw);
+    const mine = have.get(id);
+    const entry = mine || theirs;
+    const merged = mine ? mergeWord(mine, theirs) : { changed: false, ahead: false };
+    let heard = false;
+    const clip = data.audio && Object.hasOwn(data.audio, raw.word) ? data.audio[raw.word] : null;
+    const newer = raw.audio === AUDIO && mine?.audio !== AUDIO;
+    if (goodAudio(clip?.audio) && (!entry.audio || newer)) {
+      entry.audio = raw.audio === AUDIO ? AUDIO : true;
+      sounds[soundKey(entry.word)] = { audio: clip.audio, from: seconds(clip.from), to: seconds(clip.to) };
+      heard = true;
+    }
+    if (!mine) added.push(entry);
+    else if (merged.changed || heard) updated++;
+    if (merged.ahead) ahead.add(id);
   }
   const known = Object.fromEntries(Object.entries(data.marks || {}).filter(([, v]) => v === 'known' || v === 'learning'));
+  const allMarks = { ...known, ...(await marks()) };
+  for (const id of ahead) if (Object.hasOwn(known, id)) allMarks[id] = known[id];
   const history = await log();
   const seen = new Set(history.map((e) => `${e.t}|${e.word}`));
+  let reviews = 0;
   for (const e of Array.isArray(data.log) ? data.log : []) {
-    if (finite(e?.t) && text(e.word) && !seen.has(`${e.t}|${e.word}`)) history.push({ t: e.t, word: e.word, type: e.type, rating: e.rating, state: e.state });
+    if (finite(e?.t) && text(e.word) && !seen.has(`${e.t}|${e.word}`)) { history.push({ t: e.t, word: e.word, type: e.type, rating: e.rating, state: e.state }); reviews++; }
   }
   const seenVideos = await watch();
   const brought = {}; // date -> seconds of the videos that day did not have
+  let videosAdded = 0;
   for (const [date, videos] of Object.entries(data.watch || {})) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date)) continue;
     for (const [id, v] of Object.entries(videos || {})) {
-      if (!videoIdOk(id) || !finite(v?.seconds) || seenVideos[date]?.[id]) continue;
+      if (!videoIdOk(id) || !finite(v?.seconds)) continue;
+      const old = seenVideos[date]?.[id];
+      if (old) { old.seconds = Math.max(old.seconds, v.seconds); continue; }
       const media = mediaOf(v.media);
       const manual = manualOf(v.manual);
-      (seenVideos[date] ||= {})[id] = { ...(media ? { media } : {}), ...(manual ? { manual } : {}), seconds: v.seconds, first: finite(v.first) ? v.first : 0, last: finite(v.last) ? v.last : 0, at: finite(v.at) ? v.at : 0, title: short(v.title, 200), channel: short(v.channel, 100) };
+      (seenVideos[date] ||= {})[id] = { ...(media ? { media } : {}), ...(manual ? { manual } : {}), ...(v.from === 'file' || v.from === 'page' ? { from: v.from } : {}), seconds: v.seconds, first: finite(v.first) ? v.first : 0, last: finite(v.last) ? v.last : 0, at: finite(v.at) ? v.at : 0, title: short(v.title, 200), channel: short(v.channel, 100) };
       brought[date] = (brought[date] || 0) + v.seconds;
+      videosAdded++;
     }
   }
   // A day both have keeps the larger of each number (restoring twice changes nothing), plus the videos brought in.
   const allDays = await days();
+  let daysAdded = 0;
   for (const date of new Set([...Object.keys(data.days || {}), ...Object.keys(brought)])) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date)) continue;
+    if (!allDays[date]) daysAdded++;
     const day = (allDays[date] ||= {});
     const had = day.watched || 0;
     for (const [name, value] of Object.entries(data.days?.[date] || {})) if (finite(value)) day[name] = Math.max(day[name] || 0, value);
@@ -412,12 +521,12 @@ export const restore = (data) => inTurn(async () => {
     if (TENSE.test(name) && !met.stats[name] && finite(n?.right) && finite(n?.wrong)) met.stats[name] = { right: n.right, wrong: n.wrong };
   }
   met.items = met.items.slice(0, 300);
-  const level = !(await placement()) && tested(data.placement);
+  const level = (preferFile || !(await placement())) && tested(data.placement);
   await chrome.storage.local.set({
-    ...(level ? { placement: level } : {}), focus: met, watch: seenVideos, ...sounds, words: [...list, ...added], marks: { ...known, ...(await marks()) }, days: allDays, log: history.sort((a, b) => a.t - b.t).slice(-20000)
+    ...(level ? { placement: level } : {}), focus: met, watch: seenVideos, ...sounds, words: [...list, ...added], marks: allMarks, days: allDays, log: history.sort((a, b) => a.t - b.t).slice(-20000)
   });
   if (data.everything) await restoreEverything(object(data.everything), data.saved);
-  return added.length;
+  return { words: added.length, updated, reviews, days: daysAdded, videos: videosAdded };
 });
 
 // Days in a row with any activity, counting back from today (or yesterday, so the streak is not lost at midnight).

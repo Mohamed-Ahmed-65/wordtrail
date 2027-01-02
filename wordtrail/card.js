@@ -80,6 +80,7 @@ function glide(list, change) {
 
 export function openCard(day, data) {
   if (document.querySelector('.share-back')) return;
+  globalThis.WT.found('card');
   const info = cardData(day, data);
   const options = recall(info.key, data);
   const before = document.activeElement;

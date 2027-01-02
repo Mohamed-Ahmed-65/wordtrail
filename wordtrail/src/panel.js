@@ -51,18 +51,25 @@
   const empty = () => el('p', { className: 'muted pad', textContent: t(state.status === 'none' ? 'noCaptions' : 'waiting') });
 
   function script() {
+    const blind = state.shadowing || (state.prefs.listenFirst && state.prefs.mode !== 'play');
     rows = state.lines.map((line, index) => el('li', {},
       el('button', { type: 'button', className: 'time', textContent: clock(line.start), onclick: () => { if (state.sheet) { resume = false; close(); } app.playLine(index); } }),
       el('div', {},
-        el('p', { className: 'en', dir: 'ltr' }, WT.words(line.text, state.marks, (word, node) => WT.openCard(word, line, node))),
+        el('p', { className: `en ${blind ? 'blind' : ''}`, dir: 'ltr' }, WT.chunks.group(line.text, (part) => WT.words(part, state.marks, (word, node) => WT.openCard(word, line, node)), state.prefs.chunks)),
         line.translation && state.prefs.help !== 'en' && state.prefs.translation !== 'off'
-          ? el('p', { className: `tr ${state.prefs.translation === 'hover' ? 'later' : ''}`, dir: 'auto', textContent: line.translation })
+          ? el('p', { className: `tr ${state.prefs.translation === 'hover' || blind ? 'later' : ''}`, dir: 'auto', textContent: line.translation })
           : ''),
       iconButton('bookmark', t('saveSentence'), () => WT.saveChunk(line.text, line), { className: state.saved.has(line.text.toLowerCase()) ? 'ib on' : 'ib' }),
       WT.ask.button(() => ({ kind: 'line', text: line.text, ...WT.ask.around(line) }), { before: pause })));
     body.replaceChildren(rows.length ? el('ol', { className: 'lines' }, rows) : empty());
     filter();
     highlight();
+    veil();
+  }
+
+  // The listening game asks about these sentences: they are blurred here until it has.
+  function veil() {
+    if (tab === 'script') rows.forEach((row, i) => row.classList.toggle('veiled', Boolean(WT.game?.veiled(i))));
   }
 
   function filter() {
@@ -118,8 +125,8 @@
         const source = state.lines[line];
         app.change({
           type: 'saveWord', word, sentence: source.text, translation: source.translation, time: Math.floor(source.start),
-          url: `https://www.youtube.com/watch?v=${state.videoId}&t=${Math.floor(source.start)}s`
-        }).catch(() => {});
+          url: app.link(source.start)
+        }).then(() => WT.offerNote(word), () => {});
       }),
       WT.ask.button(() => ({ kind: 'word', word, ...WT.ask.around(state.lines[line]) }), { before: pause }));
     body.replaceChildren(
@@ -137,6 +144,7 @@
 
   // The column beside the video, when the page has one that can be seen.
   function column() {
+    if (WT.site) return WT.site.column();
     if (document.fullscreenElement || location.pathname !== '/watch') return null;
     const side = document.querySelector('#secondary-inner');
     return side && side.offsetWidth > 0 ? side : null;
@@ -193,7 +201,7 @@
   }
 
   document.addEventListener('keydown', (event) => {
-    if (event.code !== 'Escape' || !state.sheet || document.querySelector('#wordtrail-overlay')?.shadowRoot.querySelector('.card:not([hidden])')) return;
+    if (event.code !== 'Escape' || !state.sheet || WT.cardOpen?.()) return;
     event.stopPropagation();
     close();
   }, true);
@@ -201,7 +209,7 @@
   WT.sheet = { open, close, toggle: () => { if (column()) app.setPref('panel', !state.prefs.panel); else if (state.sheet) close(); else open(); } };
 
   app.on((what) => {
-    if (what === 'tick') return follow();
+    if (what === 'tick') { follow(); if (built) veil(); return; }
     if (what === 'video') {
       WT.practice.leave();
       picks = null;

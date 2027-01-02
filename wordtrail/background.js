@@ -1,13 +1,15 @@
 import { PROVIDERS, ask, listModels } from './providers.js';
 import * as store from './words.js';
 import { pronounce } from './pronounce.js';
+import { lookup } from './dictionary.js';
 import { queue } from './scheduler.js';
 
 const AI_DEFAULTS = { provider: 'anthropic', keys: {}, models: {}, customBase: '' };
 const PREF_DEFAULTS = {
   uiLang: 'ar', native: 'ar', level: 'A2', target: 'B2', tested: false, enabled: true, translation: 'hover',
   mode: 'watch', help: 'ar', autoHints: true, hoverPause: true, autoCaptions: true, size: 'm', panel: true, theme: 'sage', appearance: 'auto', goal: 10, voice: '',
-  newPerDay: 20, reviewsPerDay: 200, retention: 90, cloze: true, listening: true, cardMotion: true, focus: '', focusAsk: true, lift: -1, slide: 0
+  newPerDay: 10, reviewsPerDay: 200, retention: 90, cloze: true, listening: true, cardMotion: true, focus: '', focusAsk: true, lift: -1, slide: 0,
+  listenFirst: false, typeAnswers: true, online: true, chunks: true, updateCheck: true, gameLevel: 'normal', gameBefore: 'none', gameNext: 'auto', gameSound: true
 };
 const LANGUAGES = { ar: 'Arabic', fr: 'French', es: 'Spanish', tr: 'Turkish', ur: 'Urdu', id: 'Indonesian', fa: 'Persian', de: 'German', 'zh-Hans': 'Chinese' };
 
@@ -87,13 +89,30 @@ async function card({ word, sentence }) {
   return clean;
 }
 
+// A word saved without a meaning gets one from the dictionary, so that its flashcard is not bare. No AI.
+async function enrich({ word, chunk, card }) {
+  if (chunk || card?.definition || !(await prefs()).online) return;
+  const dict = await lookup(word);
+  const senses = dict.entries[0]?.senses || [];
+  const found = Object.fromEntries(Object.entries({
+    definition: dict.easy || senses[0]?.definition, ipa: dict.ipa,
+    example: senses.find((s) => s.example)?.example, synonyms: senses[0]?.synonyms.join(', ')
+  }).filter(([, value]) => value));
+  if (!Object.keys(found).length) return;
+  await store.fillCard(word, found);
+  broadcast();
+}
+
 // Settings from a backup file: only ones that exist, of the right kind.
 const validPrefs = (patch) => Object.fromEntries(Object.entries(patch || {})
   .filter(([key, value]) => Object.hasOwn(PREF_DEFAULTS, key) && typeof value === typeof PREF_DEFAULTS[key]));
 
 async function broadcast() {
   const tabs = await chrome.tabs?.query({ url: 'https://www.youtube.com/*' }).catch(() => []);
-  for (const tab of tabs || []) chrome.tabs.sendMessage(tab.id, { type: 'changed' }).catch(() => {});
+  // Pages the learner switched us on for, which the query above cannot see.
+  const { joined = [] } = (await chrome.storage.session?.get('joined')) || {};
+  for (const id of new Set([...(tabs || []).map((t) => t.id), ...joined])) chrome.tabs.sendMessage(id, { type: 'changed' }).catch(() => {});
+  chrome.runtime.sendMessage?.({ type: 'changed' })?.catch(() => {}); // our own player page
 }
 const changing = (handler) => async (message) => { const out = await handler(message); broadcast(); return out; };
 
@@ -102,7 +121,9 @@ const handlers = {
     const s = await aiSettings();
     const [saved, marks, all, history, p, met] = await Promise.all([store.words(), store.marks(), store.days(), store.log(), prefs(), store.focus()]);
     return {
+      found: await store.found(),
       prefs: p, marks, saved: saved.map((w) => w.word.toLowerCase()), ai: isReady(s),
+      memos: Object.fromEntries(saved.filter((w) => w.memo).map((w) => [w.word.toLowerCase(), w.memo])), // the learner's own notes
       silent: saved.filter((w) => w.audio !== store.AUDIO && w.sentence).map((w) => ({ word: w.word, sentence: w.sentence })), // still without the video's sound, or with an old recording of it
       bare: saved.filter((w) => !w.sentence && !w.chunk).map((w) => w.word), // from a level list, not yet met in a video
       streak: store.streak(all), today: all[store.today()] || {}, due: queue(saved, history, p).total,
@@ -119,21 +140,36 @@ const handlers = {
   }),
 
   mark: changing(({ words, status }) => store.mark(words, status)),
-  saveWord: changing((message) => store.saveWord(message)),
+  // (Not a change to redraw for: the transcript would be rebuilt the first time something is tried.)
+  found: ({ key, on }) => store.find(String(key), on !== false),
+  saveWord: changing(async (message) => {
+    const out = await store.saveWord(message);
+    enrich(message).catch((e) => console.warn('WordTrail dictionary', e)); // in its own time
+    return out;
+  }),
   addWords: changing(({ entries }) => store.addWords(entries)),
   giveContext: changing((message) => store.giveContext(message)),
+  editWord: changing((message) => store.editWord(message)),
   deleteWord: changing(({ word }) => store.deleteWord(word)),
   grade: changing(async ({ word, cardType, rating }) => store.grade({ word, type: cardType, rating, retention: (await prefs()).retention / 100 })),
-  restore: changing(async ({ data }) => {
-    const added = await store.restore(data);
-    // What was chosen in this browser stays; the file fills in whatever is still as it came.
+  // `preferFile`: the learner asked for the file's own choices (level, theme, how things look) over the ones here.
+  restore: changing(async ({ data, preferFile = false }) => {
+    const brought = await store.restore(data, { preferFile });
+    // Otherwise what was chosen in this browser stays; the file fills in whatever is still as it came.
     const next = { ...(await get('prefs')) };
-    for (const [key, value] of Object.entries(validPrefs(data.prefs))) if (next[key] === undefined || next[key] === PREF_DEFAULTS[key]) next[key] = value;
+    for (const [key, value] of Object.entries(validPrefs(data.prefs))) if (preferFile || next[key] === undefined || next[key] === PREF_DEFAULTS[key]) next[key] = value;
     if (Object.keys(next).length) await chrome.storage.local.set({ prefs: next });
-    return added;
+    return brought;
   }),
   saveAudio: changing(({ word, audio, from, to }) => store.saveAudio(word, { audio, from, to })),
-  watched: ({ seconds, video, title, channel, at }) => store.watched({ seconds: Math.max(0, Math.min(300, Math.round(seconds) || 0)), video, title, channel, at }),
+  join: async (_, sender) => {
+    if (!sender?.tab?.id) return;
+    const { joined = [] } = (await chrome.storage.session?.get('joined')) || {};
+    await chrome.storage.session?.set({ joined: [...new Set([...joined, sender.tab.id])].slice(-20) });
+  },
+  film: ({ id }) => store.film(id),
+  setFilm: ({ id, patch }) => store.setFilm(id, patch),
+  watched: ({ seconds, video, title, channel, at, from }) => store.watched({ seconds: Math.max(0, Math.min(300, Math.round(seconds) || 0)), video, title, channel, at, from }),
   forgetVideo: changing(({ date, video }) => store.forgetVideo(date, video)),
   addScreen: changing((message) => store.addScreen(message)),
   addTime: changing((message) => store.addTime(message)),
@@ -147,13 +183,21 @@ const handlers = {
 
   card,
   // What a learner asks for over a flashcard.
-  coach: ({ word, sentence, kind, question }) => run((language) => {
+  coach: ({ word, sentence, kind, question, earlier }) => run((language) => {
+    // A follow-up question makes sense only with what was just said.
+    const before = (Array.isArray(earlier) ? earlier.slice(-2) : []).map((x) => `Asked: ${String(x?.q || '').slice(0, 200)}\nAnswered: ${String(x?.text || '').slice(0, 600)}`).join('\n');
     const about = `"${clip(word, 300)}"${sentence && sentence !== word ? ` as used in: "${clip(sentence, 600)}"` : ''}`;
     if (kind === 'example') return `Write two new natural English sentences using ${about}, with the same meaning, at the learner's level. Under each, give its meaning in ${language}.`;
     if (kind === 'memory') return `Give one short, vivid way to remember ${about}: a picture, a word part or a link. Write it in ${language}, keeping the English word in English.`;
-    return `About ${about}, the learner asks: "${clip(question, 600)}". Answer briefly in ${language}.`;
+    return `About ${about}, the learner asks: "${clip(question, 600)}". Answer briefly in ${language}.${before ? `\nJust before this:\n${before}` : ''}`;
   }),
   pronounce: ({ word }) => pronounce(word),
+  // A word from the dictionary: no AI, no key. Turned off, only what ships with the extension is said.
+  lookup: async ({ word }) => lookup(word, { online: (await prefs()).online }),
+  // Anything the learner selected, taken apart by their own AI.
+  explain: ({ text, sentence }) => run((language) =>
+    `Explain "${clip(text, 600)}"${sentence && sentence !== text ? ` as used in: "${clip(sentence, 600)}"` : ''}.\n` +
+    `In ${language}: what it means here, then any phrase or grammar in it worth learning (quote the English), then one new example at the learner's level.`),
   grammar: ({ sentence }) => run((language) =>
     `Explain the grammar and any idioms in this sentence, briefly, in ${language}, with the English parts quoted.\n"${clip(sentence, 600)}"`),
   translate: ({ sentence }) => run((language) => `Translate into natural ${language}. Give only the translation.\n"${clip(sentence, 600)}"`, { own: true }),
@@ -253,7 +297,7 @@ handlers.glosses = async ({ video, words, transcript }) => {
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !Object.hasOwn(handlers, message?.type)) return false;
   Promise.resolve()
-    .then(() => handlers[message.type](message))
+    .then(() => handlers[message.type](message, sender))
     .then((data) => reply({ ok: true, data }), (e) => reply({ ok: false, error: e.message, code: e.code }));
   return true;
 });

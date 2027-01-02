@@ -17,7 +17,7 @@
       video: videoName()
     };
   }
-  const videoName = () => document.title.replace(/^\(\d+\)\s*/, '').replace(/ - YouTube$/, '');
+  const videoName = () => (WT.site ? WT.site.title() : document.title.replace(/^\(\d+\)\s*/, '').replace(/ - YouTube$/, ''));
 
   // kind: word, line, video, quiz, text (something the learner wrote) or free (their own question).
   function question({ kind, word, text, sentence, around: context, video, words }) {
@@ -74,6 +74,7 @@
       const about = await get();
       if (!about) return toast(t(empty));
       const done = await copy(question(about));
+      WT.found('ai');
       toast(t(done ? 'asked' : 'askFailed'));
       if (!done) return;
       node.firstChild.replaceWith(icon('check'));

@@ -1,11 +1,13 @@
 // The WordTrail webpage: live numbers, flashcard review, saved words, writing help and settings.
 import { PROVIDERS } from './providers.js';
 import * as store from './words.js';
-import { TYPES, RATINGS, STATE, queue, preview, summary, interval } from './scheduler.js';
+import { TYPES, RATINGS, STATE, queue, preview, summary, interval, dayStart } from './scheduler.js';
 import { historyPage, heatmap, ring, dateText } from './history.js';
 import { levelPage } from './level.js';
 import { screenPage } from './screen.js';
 import { openAddTime, timerMinutes } from './addtime.js';
+import { wordList, stateOf, wordDraft, wordEditor } from './words-page.js';
+import { latest as latestRelease, onDisk, RELEASES } from './update.js';
 
 const WT = globalThis.WT;
 const { el, send, t, subs, speak } = WT;
@@ -40,8 +42,8 @@ async function loadPrefs() {
 
 let latest = null; // what the page being drawn has read, so the menu's counter need not read it all again
 const data = async () => {
-  const [words, log, marks, days, watch, placement, focus, timer] = await Promise.all([store.words(), store.log(), store.marks(), store.days(), store.watch(), store.placement(), store.focus(), store.timer()]);
-  return (latest = { words, log, marks, days, watch, placement, focus, timer, prefs });
+  const [words, log, marks, days, watch, placement, focus, timer, found] = await Promise.all([store.words(), store.log(), store.marks(), store.days(), store.watch(), store.placement(), store.focus(), store.timer(), store.found()]);
+  return (latest = { words, log, marks, days, watch, placement, focus, timer, found, prefs });
 };
 
 const NAV_ICONS = { home: 'home', review: 'cards', level: 'school', history: 'calendar', screen: 'film', words: 'bookmark', writing: 'pen', settings: 'gear' };
@@ -92,6 +94,30 @@ function drawNav(due) {
   slideMark(before);
 }
 
+// ---- a newer version ----
+
+// Filled in when the answer comes, so that no page waits on GitHub. `asked` is the learner pressing "Check now".
+function updateNotice(asked = false) {
+  const box = el('div', { className: 'update', role: 'status' });
+  const say = (...content) => box.replaceChildren(el('section', { className: 'panel invite' }, ...content));
+  (async () => {
+    const here = await onDisk();
+    if (here) return say(el('p', { textContent: t('upReady', { v: here }) }), button(t('upReload'), () => chrome.runtime.reload(), 'primary'));
+    if (!asked && !prefs.updateCheck) return;
+    let version;
+    try {
+      version = await latestRelease({ force: asked });
+    } catch (e) {
+      console.warn('WordTrail update', e);
+      if (asked) box.replaceChildren(el('p', { className: 'muted', textContent: t('upFail') }));
+      return;
+    }
+    if (version) say(el('p', {}, el('strong', { textContent: t('upNew', { v: version }) }), el('br'), t('upHow')), el('a', { className: 'btn', href: RELEASES, target: '_blank', rel: 'noopener', textContent: t('upNotes') }));
+    else if (asked) box.replaceChildren(el('p', { className: 'muted', textContent: t('upNone') }));
+  })().catch((e) => console.warn('WordTrail update', e));
+  return box;
+}
+
 // ---- home: the live numbers ----
 
 function bars(values, labels, tone = '') {
@@ -111,8 +137,63 @@ const noon = (offset = 0) => {
   return date;
 };
 
+// ---- the tour of these pages ----
+
+function appTour() {
+  const stop = (name, title, text) => ({ target: () => $nav.querySelector(`a.go.${name}`), side: true, title: t(title), text: t(text) });
+  WT.tour([
+    { title: t('welcome'), text: t('taHelloText'), next: t('tourStart') },
+    stop('home', 'home', 'taHome'), stop('review', 'review', 'taReview'), stop('words', 'myWords', 'taWords'), stop('history', 'history', 'taHistory'),
+    stop('level', 'myLevel', 'taLevel'), stop('screen', 'screen', 'taScreen'), stop('writing', 'write', 'taWriting'), stop('settings', 'settings', 'taSettings'),
+    { title: t('taEndTitle'), text: t('taEnd'), extra: () => el('a', { href: 'https://www.youtube.com/', target: '_blank', rel: 'noopener', textContent: 'YouTube' }) }
+  ], { dark: document.documentElement.classList.contains('dark'), onEnd: () => send({ type: 'found', key: 'tourApp' }) });
+}
+
+// ---- "discover": what there is to do, ticking itself off as each is tried ----
+
+// [name, icon, has it been done, the way there when these pages have one]
+const DISCOVER = [
+  ['word', 'sound', (d) => d.found.word || d.words.length],
+  ['save', 'bookmark', (d) => d.words.length],
+  ['note', 'pen', (d) => d.words.some((w) => w.memo)],
+  ['phrase', 'grip', (d) => d.words.some((w) => w.chunk)],
+  ['loop', 'loop', (d) => d.found.loop],
+  ['shadow', 'mic', (d) => d.found.shadow],
+  ['play', 'headphones', (d) => d.found.play || prefs.mode === 'play'],
+  ['ai', 'ask', (d) => d.found.ai],
+  ['review', 'cards', (d) => d.log.length, () => { location.hash = '#review'; }],
+  ['level', 'school', (d) => d.placement || prefs.tested, () => { location.hash = '#level/test'; }],
+  ['time', 'plus', (d) => Object.values(d.watch).some((day) => Object.values(day).some((v) => v.manual)), () => openAddTime()],
+  ['card', 'calendar', (d) => d.found.card, () => { location.hash = '#history/today/card'; }]
+];
+let discoverAll = false;
+
+// Three things at a time, so the page stays calm; gone once all are done, or put away.
+function discover(d) {
+  if (d.found.discoverHidden) return null;
+  const list = DISCOVER.map(([name, glyph, done, go]) => ({ name, glyph, go, done: Boolean(done(d)) }));
+  const tried = list.filter((item) => item.done).length;
+  if (tried === list.length) return null;
+  const shown = discoverAll ? [...list].sort((a, b) => a.done - b.done) : list.filter((item) => !item.done).slice(0, 3);
+  const bar = el('div', { className: 'dc-bar' }, el('i'));
+  bar.firstChild.style.width = `${(tried / list.length) * 100}%`;
+  return el('section', { className: 'panel discover' },
+    el('header', {}, el('h2', { textContent: t('dcTitle') }), el('small', { className: 'muted', textContent: t('dcCount', { d: tried, n: list.length }) })),
+    bar,
+    el('ul', {}, shown.map((item) => el('li', { className: item.done ? 'done' : '', 'data-find': item.name },
+      el('span', { className: 'dot' }, WT.icon(item.done ? 'check' : item.glyph)),
+      el('div', {}, el('strong', { textContent: t(`dc_${item.name}`) }), el('span', { className: 'muted small', textContent: t(`dcw_${item.name}`) })),
+      item.go && !item.done ? button(t('dcGo'), item.go, 'small') : null))),
+    el('p', { className: 'muted small', textContent: t('dcVideo') }),
+    el('div', { className: 'row' },
+      button(t(discoverAll ? 'dcLess' : 'dcAll'), () => { discoverAll = !discoverAll; draw(); }, 'small dc-all'),
+      button(t('dcTour'), appTour, 'small dc-tour'),
+      button(t('dcHide'), () => send({ type: 'found', key: 'discoverHidden' }), 'small quiet dc-hide')));
+}
+
 async function home() {
-  const { words, log, marks, days, timer } = await data();
+  const all = await data();
+  const { words, log, marks, days, timer } = all;
   const stats = summary(words, log, prefs);
   const due = queue(words, log, prefs).total;
   const todayStats = days[store.today()] || {};
@@ -129,6 +210,7 @@ async function home() {
     el('header', { className: 'hero' },
       el('div', {}, el('h1', {}, WT.icon('flame'), `${store.streak(days)} ${t('streak')}`),
         el('span', { className: 'live' }, el('i'), t('live')))),
+    updateNotice(),
     prefs.tested ? null : el('section', { className: 'panel invite' }, el('p', { textContent: t('inviteTest') }), el('a', { className: 'btn primary', href: '#level/test', textContent: t('takeTest') })),
     el('section', { className: 'panel today' },
       el('h2', { textContent: t('scToday') }),
@@ -143,6 +225,7 @@ async function home() {
         button(timer ? t(timer.stoppedAt ? 'atWaiting' : 'atTimer', { n: timerMinutes(timer) }) : t('addTime'), () => openAddTime(), `big add-time ${due ? '' : 'primary'}`),
         el('a', { className: 'btn big', href: '#history/today/card', textContent: t('todayCard') }),
         due ? null : el('span', { className: 'muted', textContent: t('nothingDue') }))),
+    discover(all),
     el('h2', { className: 'section', textContent: t('allTime') }),
     el('div', { className: 'tiles' },
       tile(words.length, t('total')),
@@ -235,11 +318,14 @@ const verbMarked = (entry) => {
   return entry.sentence.split(' ').flatMap((token, i) => [at.includes(i) ? el('mark', { textContent: token }) : token, ' ']);
 };
 
+// The sentence in Arabic: behind a blur unless translations are set to always show.
+const theirArabic = (entry) => (entry.translation && arabic() ? WT.veil(entry.translation, prefs.translation === 'always', 'muted') : null);
+
 function tenseFront({ entry, type }) {
   if (type === 'cloze') {
     return [el('p', { className: 'ask', textContent: t('askForm') }),
       el('p', { className: 'sentence chunk', dir: 'ltr', textContent: `${WT.tenses.gapped(entry.sentence, { tokens: verbAt(entry) })} (${entry.tense.base})` }),
-      entry.translation && arabic() ? el('p', { className: 'muted', dir: 'auto', textContent: entry.translation }) : null];
+      theirArabic(entry)];
   }
   return [el('p', { className: 'ask', textContent: t('askWhy') }), el('p', { className: 'sentence chunk', dir: 'ltr' }, verbMarked(entry))];
 }
@@ -249,41 +335,129 @@ function chunkFront({ entry, type }) {
   if (type === 'cloze') {
     return [el('p', { className: 'ask', textContent: t('askRebuild') }),
       el('p', { className: 'sentence', dir: 'ltr' }, whole(entry) ? initials(entry.word) : phraseIn(entry, initials(entry.word))),
-      entry.translation && arabic() ? el('p', { className: 'muted', dir: 'auto', textContent: entry.translation }) : null];
+      theirArabic(entry)];
   }
   return [el('p', { className: 'ask', textContent: t('askChunk') }),
     el('p', { className: 'sentence chunk', dir: 'ltr' }, whole(entry) ? entry.word : phraseIn(entry, entry.word))];
 }
 
+// What there is to type for a card: the missing word, or the sentence heard. A meaning is said, not typed.
+const expected = ({ entry, type }) => (type === 'listening' ? entry.sentence : type === 'cloze' ? (entry.tense ? entry.tense.verb : entry.word) : '');
+
+// What the typed answer was worth: null when nothing was typed.
+function judged() {
+  const typed = current.typed?.trim();
+  const want = expected(current);
+  if (!typed || !want) return null;
+  const result = subs.compare(want, typed);
+  return { typed, want, result, right: result.total > 0 && result.hits === result.total && !result.extra };
+}
+const suggested = () => (judged()?.right === false ? 1 : 3);
+
+// The letters of one word that were got, so that a dropped or swapped vowel shows.
+function letters(want, typed) {
+  const a = [...subs.normalize(want)];
+  const b = [...subs.normalize(typed)];
+  const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+  }
+  const shown = [...want];
+  const out = [];
+  for (let i = 0, j = 0; i < a.length;) {
+    if (a[i] === b[j]) { out.push(el('span', { textContent: shown[i] })); i++; j++; }
+    else if (j < b.length && table[i][j + 1] >= table[i + 1][j]) j++;
+    else { out.push(el('span', { className: 'miss', textContent: shown[i] })); i++; }
+  }
+  return out;
+}
+
+function verdict() {
+  const said = judged();
+  if (!said) return null;
+  if (said.right) return el('p', { className: 'verdict right', role: 'status', textContent: `✓ ${t('typedRight')}` });
+  const one = !/\s/.test(said.want.trim());
+  return el('div', { className: 'verdict wrong', role: 'status' },
+    el('p', { dir: 'ltr', className: 'should' }, one ? letters(said.want, said.typed) : said.result.marked.flatMap(({ word, hit }) => [el('span', { className: hit ? '' : 'miss', textContent: word }), ' '])),
+    el('p', { className: 'muted small' }, `${t('youWrote')}: `, el('bdi', { dir: 'ltr', textContent: said.typed })));
+}
+
+function answerBox() {
+  if (!prefs.typeAnswers || !expected(current)) return null;
+  const card = current;
+  return el('input', {
+    type: 'text', className: 'answer', dir: 'ltr', maxLength: 600, autocomplete: 'off', spellcheck: false, placeholder: t('typeAnswer'), 'aria-label': t('typeAnswer'),
+    value: card.typed || '', oninput: (e) => { card.typed = e.target.value; },
+    onkeydown: (e) => {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); flip(); }
+      if (e.key === 'Escape') e.target.blur();
+    }
+  });
+}
+
+// In the corner of an answered card: fix what it says, throw it away, turn it over.
+function cardTools() {
+  const card = current;
+  const { word } = card.entry;
+  const tool = (icon, label, run, name) => WT.iconButton(icon, t(label), run, { className: `ib ${name}` });
+  return el('div', { className: 'card-tools' },
+    card.side === 'back' ? [
+      tool('pen', 'editWord', () => { card.draft = wordDraft(card.entry, arabic()); paintCard(); }, 'edit'),
+      tool('trash', 'delete', async () => {
+        if (!confirm(t('confirmDelete', { w: word }))) return;
+        await send({ type: 'deleteWord', word });
+        if (current === card) current = null;
+        await draw();
+      }, 'remove')
+    ] : null,
+    tool('flip', 'flipBack', flip, 'turn'));
+}
+
+function editing() {
+  const card = current;
+  const close = async () => {
+    card.draft = null;
+    const { words } = await data();
+    if (current !== card) return;
+    card.entry = words.find((w) => w.word === card.entry.word) || card.entry;
+    paintCard();
+  };
+  return wordEditor(card.draft, close);
+}
+
 function front({ entry, type }) {
   if (type === 'listening') {
     return [el('p', { className: 'ask', textContent: t('askListening') }),
-      button(t('playAgain'), () => hear(entry, true), 'big')];
+      // The typing box keeps the keyboard while the sentence is heard again.
+      Object.assign(button(t('playAgain'), () => hear(entry, true), 'big'), { onmousedown: (e) => e.preventDefault() })];
   }
   if (entry.chunk) return chunkFront({ entry, type });
   if (type === 'cloze') {
     return [el('p', { className: 'ask', textContent: t('askCloze') }),
       el('p', { className: 'sentence', dir: 'ltr' }, cloze(entry)),
-      entry.translation && arabic() ? el('p', { className: 'muted', dir: 'auto', textContent: entry.translation }) : null];
+      theirArabic(entry)];
   }
   return [el('p', { className: 'ask', textContent: t(entry.sentence ? 'askMeaning' : 'askWord') }),
     el('h3', { className: 'word', dir: 'ltr', textContent: entry.word }),
     entry.sentence ? el('p', { className: 'sentence', dir: 'ltr' }, highlight(entry)) : null];
 }
 
+const links = (...items) => el('div', { className: 'card-links' }, items);
+
 function back({ entry }) {
   const c = entry.card || {};
   const watch = entry.url ? el('a', { href: watchUrl(entry), target: '_blank', rel: 'noopener', textContent: t('watchAgain') }) : null;
-  const translation = entry.translation && arabic() ? el('p', { className: 'muted', dir: 'auto', textContent: entry.translation }) : null;
+  const translation = theirArabic(entry);
   if (entry.chunk) {
     return [
       el('p', { className: 'sentence chunk', dir: 'ltr' }, entry.tense ? verbMarked(entry) : whole(entry) ? entry.word : phraseIn(entry, entry.word), ' ', speaker(entry)),
       entry.tense ? el('p', { dir: 'ltr' }, el('strong', { textContent: t(entry.tense.name) }), ` · ${t(`form_${entry.tense.name}`)}`) : null,
       entry.tense ? el('p', { className: 'meaning', dir: 'auto', textContent: t(`mean_${entry.tense.name}`) }) : null,
       c.meaning && arabic() ? el('p', { className: 'meaning', dir: 'auto', textContent: c.meaning }) : null,
+      !arabic() && c.definition ? el('p', { className: 'meaning', dir: 'ltr', textContent: c.definition }) : null,
+      entry.memo ? el('p', { className: 'memo', dir: 'auto', textContent: entry.memo }) : null,
       translation,
-      arabicOnRequest([c.meaning, entry.translation]),
-      watch
+      links(arabicOnRequest([c.meaning, entry.translation]), watch)
     ];
   }
   const meaning = arabic() ? c.meaning : c.definition;
@@ -293,66 +467,138 @@ function back({ entry }) {
     c.ipa ? el('p', { className: 'muted', dir: 'ltr', textContent: `/${c.ipa.replaceAll('/', '')}/` }) : null,
     meaning ? el('p', { className: 'meaning', dir: 'auto', textContent: meaning }) : null,
     arabic() && c.definition ? el('p', { dir: 'ltr', textContent: c.definition }) : null,
+    entry.memo ? el('p', { className: 'memo', dir: 'auto', textContent: entry.memo }) : null,
     entry.sentence ? el('p', { className: 'sentence', dir: 'ltr' }, highlight(entry), ' ', entry.audio ? speaker(entry, true) : '') : null,
     translation,
     c.example ? el('p', { className: 'muted', dir: 'auto', textContent: [c.example, arabic() && c.exampleMeaning].filter(Boolean).join(' — ') }) : null,
     c.synonyms ? el('p', { className: 'extra' }, el('span', { textContent: `${t('synonyms')}: ` }), el('bdi', { textContent: c.synonyms })) : null,
     c.tip && arabic() ? el('p', { className: 'extra', dir: 'auto', textContent: c.tip }) : null,
-    arabicOnRequest([c.meaning, entry.translation, c.exampleMeaning]),
-    watch
+    links(arabicOnRequest([c.meaning, entry.translation, c.exampleMeaning]), watch)
   ];
 }
 
-// ---- the AI corner of a card ----
+// ---- the AI side of a card ----
+// On the card it is only a few buttons. Asking opens a page of its own beside the card, about this sentence:
+// the card slides to the left and the page grows out of the button that was pressed.
 
-function aiCorner() {
+const aiOf = (card) => (card.ai ||= { log: [] });
+
+// On the card: one button. It opens the page and puts the keyboard in its box.
+const aiButton = () => el('section', { className: 'ai' },
+  el('button', {
+    type: 'button', className: 'ai-chip ai-open', 'aria-expanded': 'false',
+    onclick: (e) => { openAi(e.currentTarget); document.querySelector('.ai-side .ai-ask input')?.focus({ preventScroll: true }); }
+  }, WT.icon('ask'), t('aiOpen')));
+
+// The page beside the card.
+function aiPage() {
   const card = current;
   const { entry } = card;
-  const ai = (card.ai ||= {});
+  const ai = aiOf(card);
   const about = { word: entry.word, sentence: entry.sentence };
 
   // One request at a time; an answer that comes after the card has gone is dropped.
-  const put = async (work) => {
+  const put = async (label, work) => {
     if (ai.busy) return;
-    Object.assign(ai, { busy: true, text: '', error: '', setup: false });
+    Object.assign(ai, { busy: true, pending: label, error: '', setup: false });
     paintCard();
     try {
-      ai.text = (await work()) || '';
+      const text = await work();
+      ai.log.push({ q: label, text: text || '' });
+      ai.pending = '';
     } catch (e) {
       Object.assign(ai, { error: e.message, setup: e.code === 'setup' });
     }
     ai.busy = false;
-    if (current !== card) return;
-    paintCard();
-    setTimeout(() => card.node?.querySelector('.ai-out')?.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }), SETTLE.duration + 40);
+    if (current === card) paintCard();
   };
-  const coach = (kind, question) => put(() => send({ type: 'coach', kind, question, ...about }));
-  const explain = () => put(async () => {
+  const coach = (label, kind, question) => put(label, () => send({ type: 'coach', kind, question, earlier: ai.log.slice(-2), ...about }));
+  // The explanation fills the card too.
+  const explain = () => put(t('aiExplain'), async () => {
     const data = await send({ type: 'card', ...about });
     card.entry = { ...card.entry, card: { ...card.entry.card, ...data } };
+    return [data.meaning, data.definition, data.example, data.exampleMeaning, data.tip].filter(Boolean).join('\n');
   });
-  const chip = (label, run, extra = {}) => el('button', { type: 'button', className: 'ai-chip', textContent: t(label), disabled: Boolean(ai.busy), onclick: run, ...extra });
+  const chip = (label, onclick, extra = {}) => el('button', { type: 'button', className: 'ai-chip', textContent: t(label), disabled: Boolean(ai.busy), onclick, ...extra });
   const c = entry.card || {};
+  const examples = chip('aiExamples', () => coach(t('aiExamples'), 'example'));
   const chips = entry.chunk
-    ? [chip('aiRule', () => put(() => send({ type: 'grammar', sentence: entry.sentence || entry.word }))), chip('aiExamples', () => coach('example'))]
-    : [c.example || c.tip || c.synonyms ? null : chip('aiExplain', explain, { className: 'ai-chip main' }), chip('aiExamples', () => coach('example')), chip('aiMemory', () => coach('memory'))];
+    ? [chip('aiRule', () => put(t('aiRule'), () => send({ type: 'grammar', sentence: entry.sentence || entry.word }))), examples]
+    : [c.example || c.tip || c.synonyms ? null : chip('aiExplain', explain, { className: 'ai-chip main' }), examples, chip('aiMemory', () => coach(t('aiMemory'), 'memory'))];
+  const copy = WT.ask.button(() => (entry.chunk ? { kind: 'line', text: entry.word, sentence: entry.sentence } : { kind: 'word', ...about }), { label: true });
 
   const input = el('input', { type: 'text', dir: 'auto', maxLength: 300, placeholder: t('aiAskHint'), 'aria-label': t('aiAskHint'), value: ai.question || '', oninput: () => { ai.question = input.value; } });
-  const form = el('form', { className: 'ai-ask', hidden: !ai.asking, onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) coach('ask', input.value.trim()); } },
-    input, el('button', { type: 'submit', className: 'btn small', textContent: t('aiSend'), disabled: Boolean(ai.busy) }));
-  const askChip = chip('aiAsk', () => { ai.asking = !ai.asking; form.hidden = !ai.asking; askChip.setAttribute('aria-expanded', String(ai.asking)); if (ai.asking) input.focus(); }, { 'aria-expanded': String(Boolean(ai.asking)) });
+  const form = el('form', {
+    className: 'ai-ask',
+    onsubmit: (e) => {
+      e.preventDefault();
+      const question = input.value.trim();
+      if (!question || ai.busy) return;
+      ai.question = input.value = '';
+      coach(question, 'ask', question);
+    }
+  }, input, el('button', { type: 'submit', className: 'btn small', textContent: t('aiSend'), disabled: Boolean(ai.busy) }));
 
-  let answer = null;
-  if (ai.busy) answer = el('p', { className: 'muted thinking', textContent: t('thinking') });
-  else if (ai.error) answer = el('div', {}, el('p', { className: 'error', dir: 'auto', textContent: ai.setup ? t('needKey') : ai.error }), ai.setup ? el('a', { className: 'btn small', href: '#settings', textContent: t('addKey') }) : null);
-  else if (ai.text) answer = el('div', { className: 'ai-text' }, ai.text.split('\n').filter((line) => line.trim()).map((line) => el('p', { dir: 'auto', textContent: line })));
+  const turn = (q, ...answer) => el('div', { className: 'ai-turn' }, el('p', { className: 'ai-q', dir: 'auto', textContent: q }), answer);
+  const said = (text) => el('div', { className: 'ai-text' }, text.split('\n').filter((line) => line.trim()).map((line) => el('p', { dir: 'auto', textContent: line })));
+  const turns = ai.log.map(({ q, text }) => turn(q, said(text)));
+  if (ai.busy) turns.push(turn(ai.pending, el('p', { className: 'muted thinking', textContent: t('thinking') })));
+  else if (ai.error) {
+    turns.push(turn(ai.pending, el('div', {}, el('p', { className: 'error', dir: 'auto', textContent: ai.setup ? t('needKey') : ai.error }), ai.setup ? el('a', { className: 'btn small', href: '#settings', textContent: t('addKey') }) : null)));
+  }
 
-  return el('section', { className: 'ai', 'aria-label': t('aiTitle') },
-    el('p', { className: 'ai-title', textContent: t('aiTitle') }),
-    el('div', { className: 'ai-chips' }, chips, askChip),
+  return el('aside', { className: 'ai-side', 'aria-label': t('aiTitle') },
+    el('header', {}, el('p', { className: 'ai-title', textContent: t('aiTitle') }), WT.iconButton('close', t('close'), closeAi)),
+    el('p', { className: 'ai-about', dir: 'ltr' }, entry.chunk ? entry.word : entry.sentence ? highlight(entry) : entry.word),
+    el('div', { className: 'ai-chips' }, chips),
+    el('div', { className: 'ai-log', role: 'log', 'aria-live': 'polite' }, turns.length ? turns : el('p', { className: 'muted', textContent: t('aiEmpty') })),
     form,
-    el('div', { className: 'ai-out', role: 'status' }, answer),
-    WT.ask.button(() => (entry.chunk ? { kind: 'line', text: entry.word, sentence: entry.sentence } : { kind: 'word', ...about }), { label: true }));
+    copy);
+}
+
+// The card and its buttons slide from where they were to where they are now.
+function glide(was) {
+  for (const node of [theCard(), document.querySelector('#flashcard .dock')]) {
+    const now = node.getBoundingClientRect();
+    const dx = was.x + was.width / 2 - (now.x + now.width / 2);
+    if (Math.abs(dx) > 1) node.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 520, easing: spring(.88) });
+  }
+}
+
+// The move that puts an element's middle on a point, as small as a dot.
+const dotAt = (node, x, y) => {
+  const r = node.getBoundingClientRect();
+  return `translate(${x - r.x - r.width / 2}px, ${y - r.y - r.height / 2}px) scale(.06)`;
+};
+
+function openAi(from) {
+  const was = theCard()?.getBoundingClientRect();
+  const at = from?.getBoundingClientRect();
+  aiOf(current).open = true;
+  WT.found('ai');
+  paintCard();
+  if (still() || !was) return;
+  glide(was);
+  const side = document.querySelector('#flashcard .ai-side');
+  if (!at) return;
+  side.animate([{ transform: dotAt(side, at.x + at.width / 2, at.y + at.height / 2), opacity: 0 }, { opacity: 1, offset: .3 }, { transform: 'none', opacity: 1 }], { duration: 600, easing: spring(.86) });
+}
+
+async function closeAi() {
+  const card = current;
+  const side = document.querySelector('#flashcard .ai-side');
+  if (!side || card.ai.closing) return;
+  if (!still()) {
+    card.ai.closing = true;
+    const face = theCard().getBoundingClientRect();
+    await side.animate([{ transform: 'none', opacity: 1 }, { transform: dotAt(side, face.x + face.width / 2, face.bottom - 80), opacity: 0 }], { duration: 280, easing: 'cubic-bezier(.4, 0, .8, .6)', fill: 'forwards' }).finished.catch(() => {});
+    card.ai.closing = false;
+  }
+  if (current !== card) return;
+  const was = theCard().getBoundingClientRect();
+  card.ai.open = false;
+  paintCard();
+  if (!still()) glide(was);
 }
 
 // The card's turn has its own switch: Windows with animation effects off, often for speed, would otherwise take it away.
@@ -436,7 +682,7 @@ function growsWith(card, body) {
 function swipeable(card) {
   card.addEventListener('pointerdown', (down) => {
     delete card.dataset.dragged;
-    if (down.pointerType === 'mouse' || !current?.flipped || current.busy || down.target.closest('button, a, input, .ai')) return;
+    if (down.pointerType === 'mouse' || !current?.flipped || current.busy || down.target.closest('button, a, input, textarea, form, .ai')) return;
     const rtl = document.documentElement.dir === 'rtl';
     const which = (dx) => ((rtl ? dx > 0 : dx < 0) ? 1 : 3);
     let dx = 0;
@@ -487,7 +733,7 @@ function newCard() {
     // A real card turns when you touch it; its buttons, links and text keep their own job.
     onclick: (e) => {
       if (card.dataset.dragged) delete card.dataset.dragged;
-      else if (!e.target.closest('button, a, input, .ai') && !String(getSelection())) flip();
+      else if (!e.target.closest('button, a, input, textarea, form, .ai') && !String(getSelection())) flip();
     }
   }, body);
   growsWith(card, body);
@@ -504,34 +750,44 @@ function paintCard() {
   const answer = current.side === 'back';
   const level = cardLevel(current);
   const typing = document.activeElement?.closest?.('.ai-ask');
+  const answering = document.activeElement?.matches?.('input.answer');
+  const answerField = answer ? null : answerBox();
   const card = (current.node ||= newCard());
+  const chatting = Boolean(current.flipped && current.ai?.open);
+  const side = chatting ? aiPage() : null;
+  $main.classList.toggle('chatting', chatting);
   card.className = `fcard ${answer ? 'is-back' : 'is-front'}`;
   card.firstChild.replaceChildren(
-    el('header', {}, el('span', { textContent: cardKind(current) }), level ? el('bdi', { textContent: level }) : null,
-      current.flipped ? button(t('flipBack'), flip, 'small turn') : null),
-    el('div', { className: 'face' }, answer ? back(current) : front(current)),
-    answer ? aiCorner() : el('footer', {}, WT.icon('trail')));
+    el('header', {}, el('span', { className: 'card-kind' }, cardKind(current), level ? el('bdi', { textContent: level }) : null),
+      current.flipped ? cardTools() : null),
+    el('div', { className: 'face' }, current.draft && answer ? editing() : answer ? [verdict(), ...back(current)] : [...front(current), current.flipped ? null : answerField]),
+    answer ? (chatting ? '' : aiButton()) : el('footer', {}, WT.icon('trail')));
 
   // What answers the card sits in one place at the bottom of the window, front and back: nothing to look for.
   let under;
   if (!current.flipped) {
     under = [
       el('button', { type: 'button', className: 'btn primary big show', onclick: flip }, t('showAnswer'), keyCap('Space')),
-      keyHelp(['S', t('kbListen')])
+      keyHelp(['S', t('kbListen')], answerField && ['T', t('kbType')])
     ];
   } else {
     const now = Date.now();
     const next = preview(current.entry.cards[current.type], prefs.retention / 100, now);
-    const ai = card.querySelector('.ai-chip');
+    const ai = side?.querySelector('.ai-chip');
+    const pick = suggested();
+    const typed = Boolean(judged());
     under = [
-      el('div', { className: 'ratings' }, RATINGS.map((r) => el('button', { type: 'button', className: `rate r${r}`, onclick: () => rate(r) },
+      el('div', { className: 'ratings' }, RATINGS.map((r) => el('button', { type: 'button', className: `rate r${r} ${typed && r === pick ? 'suggested' : ''}`, onclick: () => rate(r) },
         el('small', { textContent: interval(next[r].due - now, units()) }), el('strong', { textContent: t(`r${r}`) }), keyCap(String(r))))),
-      keyHelp(['Space', t('r3')], ['F', t('kbTurn')], ['S', t('kbListen')], ai && ['E', ai.textContent], ai && ['A', t('aiAsk')]),
+      keyHelp(['Space', t(`r${pick}`)], ['F', t('kbTurn')], ['S', t('kbListen')], ai && ['E', ai.textContent], ai && ['A', t('aiAsk')]),
       el('p', { className: 'swipe-hint muted small', textContent: t('swipeHint') })
     ];
   }
-  box.replaceChildren(el('div', { className: 'pile', 'data-under': String(Math.min(2, Math.max(0, current.left - 1))) }, card), el('div', { className: 'dock' }, under));
+  box.replaceChildren(el('div', { className: 'pile', 'data-under': String(Math.min(2, Math.max(0, current.left - 1))) }, card), side || '', el('div', { className: 'dock' }, under));
+  const last = side?.querySelector('.ai-turn:last-child');
+  if (last) last.parentNode.scrollTop = last.offsetTop;
   if (typing) box.querySelector('.ai-ask input')?.focus();
+  if (answering) box.querySelector('input.answer')?.focus();
   // A new card comes up off the pile.
   if (current.fresh) {
     current.fresh = false;
@@ -541,7 +797,10 @@ function paintCard() {
 
 async function review() {
   const { words, log } = await data();
-  const list = queue(words, log, prefs);
+  // New cards: what was saved today while it is fresh, then the commonest words first.
+  const today = dayStart(Date.now());
+  const levelOf = (w) => (w.chunk ? subs.LEVELS.indexOf(WT.chunks.lookup(w.word)?.level) + 1 : subs.levelOf(w.word)) || 7;
+  const list = queue(words, log, prefs, Date.now(), (w) => (w.created >= today ? 0 : levelOf(w)));
   // Keep the card being looked at; only the counts change under it.
   const same = current && list.items.find((i) => i.word === current.entry.word && i.type === current.type);
   if (!same) {
@@ -553,12 +812,13 @@ async function review() {
   const chip = (kind, label, n) => el('span', { className: `count ${kind}`, textContent: `${t(label)} ${n}` });
   const counts = el('div', { className: 'counts' }, chip('new', 'qNew', list.counts.new), chip('learning', 'qLearning', list.counts.learning), chip('review', 'qReview', list.counts.review));
   if (!current) {
+    $main.classList.remove('chatting');
     return [counts, panel(null, el('div', { className: 'finished' },
       el('h1', { textContent: words.length ? t('done') : t('noWords') }),
       done ? el('p', { textContent: t('doneCount', { n: done }) }) : null,
       el('a', { className: 'btn', href: '#home', textContent: t('home') })))];
   }
-  return [counts, el('article', { className: 'flashcard', id: 'flashcard' })];
+  return [counts, list.held ? el('p', { className: 'muted small held', textContent: t('newHeld') }) : null, el('article', { className: 'flashcard', id: 'flashcard' })];
 }
 
 document.addEventListener('keydown', (event) => {
@@ -566,10 +826,12 @@ document.addEventListener('keydown', (event) => {
   if (event.code === 'Escape' && event.target.closest?.('.ai-ask')) return void event.target.blur();
   if (event.ctrlKey || event.metaKey || event.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
   if ((event.code === 'Space' || event.code === 'Enter') && event.target.closest?.('button, a')) return; // it presses that
+  if (event.code === 'Escape' && document.querySelector('#flashcard .ai-side')) { event.preventDefault(); closeAi(); return; }
   if (event.code === 'KeyF') { event.preventDefault(); flip(); return; }
   const on = (selector) => document.querySelector(`#flashcard ${selector}`);
   const press = (button) => { if (button) { event.preventDefault(); button.click(); } };
   if (event.code === 'KeyS') return press(on('.face .sound'));
+  if (event.code === 'KeyT' && on('input.answer')) { event.preventDefault(); return void on('input.answer').focus(); }
   if (event.code === 'KeyE') return press(on('.ai-chip'));
   if (event.code === 'KeyA') {
     const input = on('.ai-ask:not([hidden]) input');
@@ -581,7 +843,7 @@ document.addEventListener('keydown', (event) => {
   const rating = Number(event.key) || Number(/^(?:Digit|Numpad)([1-4])$/.exec(event.code)?.[1]);
   if (!current.flipped && (event.code === 'Space' || event.code === 'Enter')) { event.preventDefault(); flip(); }
   else if (current.flipped && RATINGS.includes(rating)) { event.preventDefault(); rate(rating); }
-  else if (current.flipped && event.code === 'Space') { event.preventDefault(); rate(3); }
+  else if (current.flipped && event.code === 'Space') { event.preventDefault(); rate(suggested()); }
 });
 
 // ---- my words ----
@@ -594,38 +856,44 @@ function download(name, text, type) {
 
 // A leading quote stops spreadsheet apps from running a cell as a formula.
 const cell = (value) => `"${String(value ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
-const toCsv = (words) => '\ufeff' + [['word', 'sentence', 'translation', 'meaning', 'video'],
-  ...words.map((w) => [w.word, w.sentence, w.translation, w.card?.meaning, w.url])].map((r) => r.map(cell).join(',')).join('\r\n');
+const toCsv = (words) => '\ufeff' + [['word', 'sentence', 'translation', 'meaning', 'video', 'note'],
+  ...words.map((w) => [w.word, w.sentence, w.translation, w.card?.meaning, w.url, w.memo])].map((r) => r.map(cell).join(',')).join('\r\n');
 const html = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\t\r\n]+/g, ' ');
 // Anki's text import: front, back, tab separated.
 const toAnki = (words) => ['#separator:tab', '#html:true', '#notetype:Basic', '#deck:WordTrail',
-  ...words.map((w) => `<b>${html(w.word)}</b><br>${w.sentence === w.word ? '' : html(w.sentence)}\t${[w.card?.meaning, w.card?.definition, w.translation].filter(Boolean).map(html).join('<br>')}`)].join('\n');
+  ...words.map((w) => `<b>${html(w.word)}</b><br>${w.sentence === w.word ? '' : html(w.sentence)}\t${[w.card?.meaning, w.card?.definition, w.memo, w.translation].filter(Boolean).map(html).join('<br>')}`)].join('\n');
 
 // What the app's pages keep for themselves, outside the extension's storage.
 const PAGE_KEPT = ['card', 'card-day', 'card-photo'];
 const pageStore = () => Object.fromEntries(PAGE_KEPT.map((key) => [key, localStorage.getItem(key)]).filter(([, value]) => value !== null));
-function restorePage(theirs) {
+function restorePage(theirs, preferFile) {
   for (const key of PAGE_KEPT) {
     const value = theirs?.[key];
-    if (typeof value !== 'string' || localStorage.getItem(key) !== null) continue;
+    if (typeof value !== 'string' || (!preferFile && localStorage.getItem(key) !== null)) continue;
     try {
       if (key === 'card-photo' ? value.startsWith('data:image/') : typeof JSON.parse(value) === 'object') localStorage.setItem(key, value);
     } catch (e) { console.warn('WordTrail', e); }
   }
 }
 
-// A browser's messages have a size limit and sound clips add up, so the words go across a few hundred at a time.
-async function restoreFile(data) {
+// A browser's messages have a size limit and sound clips add up, so the words and the saved pronunciations
+// go across a few hundred at a time.
+async function restoreFile(data, preferFile) {
   if (!Array.isArray(data?.words)) return send({ type: 'restore', data }); // it will say what is wrong with it
-  const part = (from) => {
-    const words = data.words.slice(from, from + 400);
+  const spoken = Object.entries(data.everything?.spoken || {});
+  const parts = Math.max(1, Math.ceil(data.words.length / 300), Math.ceil(spoken.length / 60));
+  const total = {};
+  for (let n = 0; n < parts; n++) {
+    const words = data.words.slice(n * 300, (n + 1) * 300);
     const audio = Object.fromEntries(words.filter((w) => data.audio && Object.hasOwn(data.audio, w?.word)).map((w) => [w.word, data.audio[w.word]]));
-    return { words, audio };
-  };
-  let added = await send({ type: 'restore', data: { ...data, ...part(0) } });
-  for (let from = 400; from < data.words.length; from += 400) added += await send({ type: 'restore', data: { app: data.app, ...part(from) } });
-  restorePage(data.everything?.page);
-  return added;
+    const said = Object.fromEntries(spoken.slice(n * 60, (n + 1) * 60));
+    const everything = data.everything ? { everything: n ? { spoken: said } : { ...data.everything, page: undefined, spoken: said } } : {};
+    const piece = n ? { app: data.app, words, audio, ...everything } : { ...data, words, audio, ...everything };
+    const brought = await send({ type: 'restore', data: piece, preferFile: preferFile && !n });
+    for (const [name, value] of Object.entries(brought)) total[name] = (total[name] || 0) + value;
+  }
+  restorePage(data.everything?.page, preferFile);
+  return total;
 }
 
 const backupEverything = () => button(t('backupAll'), async () =>
@@ -638,8 +906,9 @@ function backupButtons(after = () => {}) {
     onchange: async () => {
       try {
         const data = JSON.parse(await file.files[0].text());
-        const added = await restoreFile(data);
-        status.textContent = t(data.everything ? 'restoredAll' : 'restored', { n: added });
+        status.textContent = t('thinking');
+        const got = await restoreFile(data, takeSettings.checked);
+        status.textContent = t(data.everything ? 'restoredAll' : 'restored', { n: got.words, u: got.updated, r: got.reviews, d: got.days, v: got.videos });
         await after();
       } catch (e) {
         status.textContent = e.message;
@@ -647,9 +916,12 @@ function backupButtons(after = () => {}) {
       file.value = '';
     }
   });
+  // Ticked to start with: someone restoring a file expects all of it back.
+  const takeSettings = el('input', { type: 'checkbox', checked: true });
   return [
     button(t('backup'), async () => download(`wordtrail-backup-${store.today()}.json`, JSON.stringify(await store.backup()), 'application/json')),
-    button(t('restore'), () => file.click()), file
+    button(t('restore'), () => file.click()), file,
+    el('label', { className: 'check take-settings' }, takeSettings, el('span', { textContent: t('restoreAsk') }))
   ];
 }
 
@@ -684,48 +956,14 @@ async function takeQuiz() {
   quizButton.disabled = false;
 }
 
-let filling = 0; // the latest filling of the word list; an older one stops
 async function words() {
-  const { words: list } = await data();
-  const table = el('ul', { className: 'wordlist' });
+  const { words: list, marks } = await data();
   quizButton.textContent = t('quiz'); // the language may have changed
-  const stateOf = (w) => {
-    const card = w.cards.meaning;
-    if (card.state === STATE.new) return ['new', 'qNew'];
-    if (card.state !== STATE.review) return ['learning', 'qLearning'];
-    return card.scheduled_days >= 21 ? ['mature', 'mature'] : ['young', 'young'];
-  };
+  const view = wordList({ prefs, marks, arabic, speaker, dictionary, watchUrl });
   const fill = () => {
     const q = filterText.toLowerCase();
-    const shown = list.filter((w) => (filterState === 'all' || stateOf(w)[0] === filterState) &&
-      (!q || [w.word, w.sentence, w.card?.meaning || ''].some((s) => s.toLowerCase().includes(q))));
-    const row = (w) => {
-      const [state, label] = stateOf(w);
-      const due = w.cards.meaning.state === STATE.new ? '' : `${t('nextDue')}: ${dateText(new Date(w.cards.meaning.due), {})}`;
-      return el('li', {},
-        el('div', { className: 'top' },
-          el('strong', { dir: 'ltr', className: w.chunk ? 'piece' : '', textContent: w.word }),
-          speaker(w),
-          el('span', { className: `tag ${state}`, textContent: t(label) }),
-          w.chunk ? el('span', { className: 'tag', textContent: t('chunkTag') }) : null,
-          el('span', { className: 'muted small grow', textContent: due }),
-          WT.ask.button(() => ({ kind: w.chunk ? 'line' : 'word', word: w.word, text: w.word, sentence: w.sentence }), { className: 'sound' }),
-          button(t('delete'), () => { if (confirm(t('confirmDelete', { w: w.word }))) send({ type: 'deleteWord', word: w.word }); }, 'small danger')),
-        (arabic() ? w.card?.meaning : w.card?.definition) ? el('p', { dir: 'auto', textContent: arabic() ? w.card.meaning : w.card.definition }) : null,
-        w.sentence && w.sentence !== w.word ? el('p', { className: 'muted', dir: 'ltr', textContent: w.sentence }) : null,
-        w.url ? el('a', { href: watchUrl(w), target: '_blank', rel: 'noopener', textContent: t('watchAgain') }) : null);
-    };
-    // The first rows go in now, the rest a handful at a time, so the page never stalls on a long list.
-    // Someone already far down gets them all at once, so a redraw does not move them.
-    const mine = ++filling;
-    let done = scrollY > 600 ? shown.length : 60;
-    table.replaceChildren(...shown.slice(0, done).map(row));
-    const more = () => {
-      if (mine !== filling || done >= shown.length) return;
-      table.append(...shown.slice(done, done += 150).map(row));
-      setTimeout(more, 16);
-    };
-    setTimeout(more, 16);
+    view.fill(list.filter((w) => (filterState === 'all' || stateOf(w)[0] === filterState) &&
+      (!q || [w.word, w.sentence, w.card?.meaning || '', w.memo || ''].some((s) => s.toLowerCase().includes(q)))));
   };
   const search = el('input', { type: 'search', id: 'filter', placeholder: t('filter'), value: filterText, oninput: (e) => { filterText = e.target.value; fill(); } });
   const select = el('select', { onchange: (e) => { filterState = e.target.value; fill(); } },
@@ -733,14 +971,21 @@ async function words() {
   select.value = filterState;
   fill();
 
-  return [
-    el('div', { className: 'toolbar' }, search, select),
-    el('div', { className: 'toolbar quiet-row' },
+  // The files are needed now and then, so they wait behind one button instead of a row of their own.
+  const files = el('div', { className: 'files', id: 'word-files', popover: 'auto' },
+    el('strong', { textContent: t('wlExport') }),
+    el('div', { className: 'row' },
       button(t('exportCsv'), () => download('wordtrail.csv', toCsv(list), 'text/csv')),
-      button(t('exportAnki'), () => download('wordtrail-anki.txt', toAnki(list), 'text/plain')),
-      backupButtons()),
+      button(t('exportAnki'), () => download('wordtrail-anki.txt', toAnki(list), 'text/plain'))),
+    el('strong', { textContent: t('wlBackupFile') }),
+    el('div', { className: 'row' }, backupButtons()));
+  const filesButton = el('button', { type: 'button', className: 'btn files-open', textContent: t('wlFiles') });
+  filesButton.setAttribute('popovertarget', 'word-files');
+
+  return [
+    el('div', { className: 'toolbar' }, search, select, filesButton, files),
     status,
-    panel(`${t('myWords')} (${list.length})`, list.some((w) => !w.audio && w.url) ? el('p', { className: 'muted small', textContent: t('soundHint') }) : null, list.length ? table : el('p', { className: 'muted', textContent: t('noWords') })),
+    panel(`${t('myWords')} (${list.length})`, list.some((w) => !w.audio && w.url) ? el('p', { className: 'muted small', textContent: t('soundHint') }) : null, list.length ? view.node : el('p', { className: 'muted', textContent: t('noWords') })),
     list.length ? panel(null, quizButton, quizBox) : null
   ];
 }
@@ -847,45 +1092,88 @@ async function aiPanel() {
     status);
 }
 
+// Every setting is one row: its name (and what it does, when the name is not enough), then its control.
+const setting = (label, control, hint) => el(control.matches('input, select') ? 'label' : 'div', { className: 'set' },
+  el('span', {}, el('b', { textContent: label }), hint ? el('small', { textContent: hint }) : null), control);
+// A few choices stand side by side, so picking one takes a single press.
+function segmented(label, options, value, onchange) {
+  const group = el('div', { className: 'seg', role: 'group', 'aria-label': label }, options.map(([v, text]) => el('button', {
+    type: 'button', textContent: text, 'data-value': v, 'aria-pressed': String(v === value),
+    onclick: () => {
+      for (const b of group.children) b.setAttribute('aria-pressed', String(b.dataset.value === v));
+      onchange(v);
+    }
+  })));
+  return setting(label, group);
+}
+
 async function settings() {
-  const number = (name, min, max) => el('input', {
+  const number = (name, label, min, max, hint) => setting(label, el('input', {
     type: 'number', min, max, value: prefs[name],
     onchange: (e) => {
       const value = Math.min(max, Math.max(min, Math.round(Number(e.target.value) || 0)));
       e.target.value = value;
       setPref({ [name]: value });
     }
-  });
-  const toggle = (name, label) => el('label', { className: 'check' },
-    el('input', { type: 'checkbox', checked: prefs[name], onchange: (e) => setPref({ [name]: e.target.checked }) }), el('span', { textContent: label }));
+  }), hint);
+  const toggle = (name, label, hint) => setting(label,
+    el('input', { type: 'checkbox', checked: prefs[name], onchange: (e) => setPref({ [name]: e.target.checked }) }), hint);
+  const select = (label, options, value, onchange, hint) => setting(label, choose(options, value, onchange), hint);
 
   const ai = await aiPanel();
+  const tried = await store.found();
   const { version } = chrome.runtime.getManifest();
+  const updateBox = el('div', {}, updateNotice());
+  const [backUp, restore, file, takeSettings] = backupButtons(async () => { await loadPrefs(); await draw(); });
+  const section = (id, title, ...rows) => Object.assign(panel(title, ...rows), { id: `set-${id}` });
+  const sections = [
+    section('general', t('sGeneral'),
+      segmented(t('helpLabel'), [['ar', 'عربي'], ['en', 'English']], prefs.help, async (v) => { await setPref({ help: v }); draw(); }),
+      select(t('native'), [['ar', 'العربية'], ['fr', 'Français'], ['es', 'Español'], ['tr', 'Türkçe'], ['ur', 'اردو'], ['id', 'Indonesia'], ['fa', 'فارسی'], ['de', 'Deutsch'], ['zh-Hans', '中文']], prefs.native, (v) => setPref({ native: v }), t('hNative')),
+      select(t('level'), ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((l) => [l, l]), prefs.level, (v) => setPref({ level: v, tested: true }), t('hLevel')),
+      segmented(t('appearance'), ['auto', 'light', 'dark'].map((v) => [v, t(`ap_${v}`)]), prefs.appearance, async (v) => { await setPref({ appearance: v }); draw(); }),
+      setting(t('theme'), WT.swatches(prefs.theme, async (name) => { await setPref({ theme: name }); draw(); }))),
+    section('video', t('sVideo'),
+      toggle('enabled', t('enabled')),
+      segmented(t('modeLabel'), [['watch', t('modeWatch')], ['study', t('modeStudy')], ['play', t('modePlay')]], prefs.mode, (v) => setPref({ mode: v })),
+      segmented(t('trMode'), ['off', 'hover', 'always'].map((v) => [v, t(`tr_${v}`)]), prefs.translation, (v) => setPref({ translation: v })),
+      segmented(t('size'), [['s', 'S'], ['m', 'M'], ['l', 'L']], prefs.size, (v) => setPref({ size: v })),
+      toggle('autoCaptions', t('autoCaptions')),
+      toggle('hoverPause', t('hoverPause')),
+      toggle('listenFirst', t('listenFirst'), t('hListen')),
+      toggle('chunks', t('chunkMarks'), t('hChunks')),
+      toggle('panel', t('showPanel'), t('hPanel')),
+      toggle('online', t('onlineDict'), t('onlineNote')),
+      toggle('autoHints', t('autoHints')),
+      select(t('voiceLabel'), [['', t('voiceAuto')], ...WT.voices().map((v) => [v.name, v.name])], prefs.voice, async (v) => { await setPref({ voice: v }); speak('This is how sentences will sound.'); })),
+    section('review', t('flashcards'),
+      number('newPerDay', t('newPerDay'), 0, 500),
+      number('reviewsPerDay', t('reviewsPerDay'), 0, 2000),
+      number('retention', t('retentionPref'), 70, 97, t('hRetention')),
+      toggle('cloze', t('clozeCards'), t('hCloze')),
+      toggle('listening', t('listeningCards'), t('hListening')),
+      toggle('typeAnswers', t('typeAnswers')),
+      toggle('cardMotion', t('cardMotion'))),
+    Object.assign(ai, { id: 'set-ai' }),
+    section('data', t('dsTitle'), el('p', { className: 'muted', textContent: t('dsNote') }),
+      setting(t('dsCopy'), el('div', { className: 'row' }, backUp, restore, file)),
+      takeSettings,
+      setting(t('dsAll'), el('div', { className: 'row' }, backupEverything()), t('backupAllNote')),
+      status,
+      toggle('updateCheck', t('upAuto')),
+      setting(t('dsVersion', { v: version }), el('div', { className: 'row' }, button(t('upCheck'), () => updateBox.replaceChildren(updateNotice(true)), 'small')), t('dsHow')),
+      updateBox)
+  ];
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   return [
-    panel(t('studyPrefs'),
-      field(t('helpLabel'), choose([['ar', 'عربي'], ['en', 'English']], prefs.help, async (v) => { await setPref({ help: v }); draw(); })),
-      field(t('native'), choose([['ar', 'العربية'], ['fr', 'Français'], ['es', 'Español'], ['tr', 'Türkçe'], ['ur', 'اردو'], ['id', 'Indonesia'], ['fa', 'فارسی'], ['de', 'Deutsch'], ['zh-Hans', '中文']], prefs.native, (v) => setPref({ native: v }))),
-      field(t('level'), choose(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((l) => [l, l]), prefs.level, (v) => setPref({ level: v, tested: true }))),
-      field(t('voiceLabel'), choose([['', t('voiceAuto')], ...WT.voices().map((v) => [v.name, v.name])], prefs.voice, async (v) => { await setPref({ voice: v }); speak('This is how sentences will sound.'); })),
-      field(t('trMode'), choose(['off', 'hover', 'always'].map((v) => [v, t(`tr_${v}`)]), prefs.translation, (v) => setPref({ translation: v }))),
-      field(t('size'), choose([['s', 'S'], ['m', 'M'], ['l', 'L']], prefs.size, (v) => setPref({ size: v }))),
-      field(t('modeLabel'), choose([['watch', t('modeWatch')], ['study', t('modeStudy')], ['play', t('modePlay')]], prefs.mode, (v) => setPref({ mode: v }))),
-      toggle('enabled', t('enabled')), toggle('autoCaptions', t('autoCaptions')), toggle('hoverPause', t('hoverPause')), toggle('autoHints', t('autoHints')), toggle('panel', t('showPanel'))),
-    panel(t('flashcards'),
-      field(t('newPerDay'), number('newPerDay', 0, 500)),
-      field(t('reviewsPerDay'), number('reviewsPerDay', 0, 2000)),
-      field(t('retentionPref'), number('retention', 70, 97)),
-      toggle('cloze', t('clozeCards')), toggle('listening', t('listeningCards')), toggle('cardMotion', t('cardMotion'))),
-    panel(t('theme'),
-      WT.swatches(prefs.theme, async (name) => { await setPref({ theme: name }); draw(); }),
-      field(t('appearance'), choose(['auto', 'light', 'dark'].map((v) => [v, t(`ap_${v}`)]), prefs.appearance, async (v) => { await setPref({ appearance: v }); draw(); }))),
-    ai,
-    panel(t('dsTitle'), el('p', { className: 'muted', textContent: t('dsNote') }),
-      el('div', { className: 'row' }, backupButtons(async () => { await loadPrefs(); await draw(); }), backupEverything()), status,
-      el('p', { className: 'muted small', textContent: t('backupAllNote') }),
-      el('p', { className: 'muted small', textContent: t('dsHow') }),
-      el('p', { className: 'muted small' }, `${t('dsVersion', { v: version })} · `,
-        el('a', { href: 'https://github.com/Mohamed-Ahmed-65/wordtrail/releases/latest', target: '_blank', rel: 'noopener', textContent: t('dsUpdate') })))
+    el('header', { className: 'hero' }, el('h1', { textContent: t('settings') }),
+      el('div', { className: 'row' },
+        tried.discoverHidden ? button(t('dcShow'), () => send({ type: 'found', key: 'discoverHidden', on: false }).then(() => draw()), 'small') : null,
+        button(t('tourRow'), appTour, 'small tour-again'))),
+    // The page is long: these go straight to a part of it and stay in reach while scrolling.
+    el('div', { className: 'jump', role: 'navigation', 'aria-label': t('settings') }, sections.map((part) => button(part.querySelector('h2').textContent,
+      () => part.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }), 'small'))),
+    ...sections
   ];
 }
 
@@ -894,7 +1182,8 @@ async function welcome() {
     el('h1', { textContent: t('welcome') }),
     el('ol', { className: 'steps' }, ['step1', 'step2', 'step3', 'step4'].map((k) => el('li', { textContent: t(k) }))),
     el('div', { className: 'row' },
-      el('a', { className: 'btn primary', href: '#level/test', textContent: t('takeTest') }),
+      button(t('dcTour'), appTour, 'primary'),
+      el('a', { className: 'btn', href: '#level/test', textContent: t('takeTest') }),
       el('a', { className: 'btn', href: 'https://www.youtube.com/', target: '_blank', rel: 'noopener', textContent: 'YouTube' }),
       el('a', { className: 'btn', href: '#settings', textContent: t('settings') })))];
 }
@@ -937,7 +1226,8 @@ function route() {
   quizBox.replaceChildren();
   quizButton.disabled = false;
   if (page === 'review') { current = null; done = 0; }
-  draw(true);
+  // A new learner lands on the welcome page: the tour starts there by itself, that once.
+  draw(true).then(async () => { if (page === 'welcome' && !(await store.found()).tourApp) appTour(); });
   if (page === 'home' && address[0] === 'add') { // asked for from the popup
     history.replaceState(null, '', '#home');
     address = [];
@@ -965,8 +1255,8 @@ function refresh(changes) {
     // Never redraw over something the learner is typing or answering.
     const listMoved = wordsMoved; // the list of words only changes with the words, not with watching time
     wordsMoved = false;
-    if (page === 'home' || page === 'welcome' || page === 'history' || page === 'level' || (page === 'words' && listMoved && !document.getElementById('filter')?.matches(':focus'))) draw();
-    else if (page === 'review' && !current?.busy && !changes.cache && !document.activeElement?.closest?.('.ai-ask')) {
+    if (page === 'home' || page === 'welcome' || page === 'history' || page === 'level' || (page === 'words' && listMoved && !document.getElementById('filter')?.matches(':focus') && !document.activeElement?.closest?.('.edit-word'))) draw();
+    else if (page === 'review' && !current?.busy && !changes.cache && !document.activeElement?.closest?.('.ai-ask, .answer, .edit-word')) {
       await draw();
     } else {
       const { words: list, log } = await data();

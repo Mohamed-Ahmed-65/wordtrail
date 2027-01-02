@@ -1,0 +1,16 @@
+/* The bar for a video that is not YouTube's: which subtitles, and their timing. */
+.film-bar { box-sizing: border-box; min-width: min(380px, 100%); font: 14px/1.6 var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; text-align: start; }
+.film-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.film-status { flex: 1 1 12rem; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.film-extras { display: contents; }
+.film-btn { font: inherit; cursor: pointer; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); padding: 5px 14px; }
+.film-btn:hover { background: var(--surface-2); }
+.film-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.film-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--on-accent-soft); }
+.film-btn:focus-visible, .film-lines button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.film-sheet { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); max-height: 40vh; overflow-y: auto; }
+.film-hint { margin: 6px 0; color: var(--muted); font-size: 13px; }
+.film-lines { list-style: none; margin: 0 0 8px; padding: 0; }
+.film-lines button { font: inherit; cursor: pointer; width: 100%; text-align: start; border: 0; border-radius: 10px; background: transparent; color: var(--text); padding: 6px 10px; }
+.film-lines button:hover { background: var(--accent-soft); color: var(--on-accent-soft); }
+[hidden] { display: none !important; }
